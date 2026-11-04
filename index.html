@@ -10145,7 +10145,12 @@ window.precSelecionarContainer = async function(containerId){
 // imp_containers.prec_vmld_override ({sku: valor}) e NUNCA vai pro Apoio NF-e, Fechamento ou Contábil; o rateio das
 // despesas continua usando o VMLD original — o ajuste só refaz a soma (Valor Total) e o Custo/Unid. da linha.
 const PREC_SKUS_VMLD_EDITAVEL = new Set(["TM-MA10", "TM-MA11"]);
-function precSkuVmldEditavel(sku){ return PREC_SKUS_VMLD_EDITAVEL.has(String(sku || "").trim().toUpperCase()); }
+// + todos os produtos com NCM 9403.20.10 (mesas de inox) — regra pelo NCM do item, então mesa nova já entra sozinha
+const PREC_NCMS_VMLD_EDITAVEL = new Set(["94032010"]);
+function precSkuVmldEditavel(sku, ncm){
+  if (PREC_SKUS_VMLD_EDITAVEL.has(String(sku || "").trim().toUpperCase())) return true;
+  return PREC_NCMS_VMLD_EDITAVEL.has(String(ncm || "").replace(/\D/g, ""));
+}
 function precVmldOverride(sku){
   const ov = PREC_CONTAINER?.prec_vmld_override;
   if (!ov || typeof ov !== "object") return null;
@@ -10153,9 +10158,9 @@ function precVmldOverride(sku){
   return (v === undefined || v === null || v === "" || !Number.isFinite(Number(v))) ? null : Number(v);
 }
 window.precEditarVmld = async function(sku, valorStr){
-  if (!PREC_CONTAINER || !precSkuVmldEditavel(sku)) return;
   const chave = String(sku).trim().toUpperCase();
   const item = (PREC_APOIO?.imp_nfe_apoio_itens || []).find(it => String(it.sku || "").trim().toUpperCase() === chave);
+  if (!PREC_CONTAINER || !precSkuVmldEditavel(sku, item && item.ncm)) return;
   const original = item ? round2(Number(item.vmld) || 0) : null;
   const n = parseNum(valorStr);
   const novo = { ...(PREC_CONTAINER.prec_vmld_override || {}) };
@@ -10203,9 +10208,9 @@ function precComputar(){
     // usa valor_cofins_padrao (não o valor_cofins real) — aqui a Composição de CMV já mostra Cofins(+)
     // como coluna própria, somar o valor_cofins real de novo contaria o excedente em dobro
     const tributaveis = round2((Number(it.valor_ipi)||0)+(Number(it.valor_pis)||0)+(Number(it.valor_icms)||0)+(Number(it.valor_cofins_padrao)||0));
-    // VMLD ajustado à mão (só TM-MA10/TM-MA11, só esta tabela): entra apenas na soma — o rateio acima (shares) e a
+    // VMLD ajustado à mão (TM-MA10/TM-MA11 e NCM 9403.20.10, só esta tabela): entra apenas na soma — o rateio acima (shares) e a
     // tabela Contábil seguem com o VMLD original
-    const vmldOverride = precSkuVmldEditavel(it.sku) ? precVmldOverride(it.sku) : null;
+    const vmldOverride = precSkuVmldEditavel(it.sku, it.ncm) ? precVmldOverride(it.sku) : null;
     const vmldBase = vmldOverride !== null ? vmldOverride : (Number(it.vmld)||0);
     const valorTotal = round2(vmldBase + localCharge + agente + sda + atualComex + transporteBrasil + armazenagem + diretos);
     const custoBase = it.qtde ? valorTotal/it.qtde : 0;
@@ -10245,7 +10250,7 @@ function precRender(){
     <tr>
       <td class="left"><b>${escapeHtml(it.sku||"—")}</b><div style="font-size:10.5px; color:var(--text-faint);">${escapeHtml((it.descricao_despachante||"").slice(0,34))}</div></td>
       <td>${fmtN(it.qtde,0)}</td>
-      ${precSkuVmldEditavel(it.sku)
+      ${precSkuVmldEditavel(it.sku, it.ncm)
         ? `<td class="mono"><input type="text" inputmode="decimal" class="fin-input" style="min-width:110px; ${it.vmldOverride !== null ? "background:#fef3c7; border-color:#f59e0b;" : ""}" value="${fmtN(it.vmldBase,2)}" title="${it.vmldOverride !== null ? `Ajustado à mão — original: ${fmtN(it.vmld,2)}. Apague ou digite o original pra voltar.` : "Editável só nesta aba"}" onchange="precEditarVmld('${escJsStr(it.sku)}', this.value)"></td>`
         : `<td class="mono">${fmtN(it.vmld,2)}</td>`}
       <td class="mono">${fmtN(it.localCharge,2)}</td>
