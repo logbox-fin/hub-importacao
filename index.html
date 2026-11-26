@@ -5852,21 +5852,42 @@ window.plToggleInvoiceConfirmada = async function(fonte, containerId, marcado){
 window.plAbrirInvoicePopup = function(fonte, containerId){
   const container = PL_CONTAINERS[fonte].find(c => String(c.id) === String(containerId));
   if (!container) return;
+  // se o detalhe do contêiner está aberto e o campo "Valor do Contêiner" já tem um número digitado, usa ele como sugestão
+  const digitado = (document.getElementById("pld_valor_container")?.value || "").trim();
+  const valorInicial = digitado || (container.valor_container ?? "");
   abrirOverlayDinamico("plInvoicePopupOverlay", `
     <div style="padding:18px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
       <h2 class="modal-title" style="margin:0;">✅ Invoice confirmada — ${escapeHtml(container.nome)}</h2>
-      <button onclick="document.getElementById('plInvoicePopupOverlay').remove(); renderPackingList('${fonte}');" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
+      <button onclick="plFecharInvoicePopup('${fonte}');" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
     </div>
     <div style="padding:20px 24px;">
-      <div class="field"><label>Valor Invoice real (US$)</label><input type="text" inputmode="decimal" id="pl_invoice_valor" class="mono-field" value="${container.valor_container ?? ""}" placeholder="0,00"></div>
+      <div class="field"><label>Valor Invoice real (US$)</label><input type="text" inputmode="decimal" id="pl_invoice_valor" class="mono-field" value="${escapeHtml(String(valorInicial))}" placeholder="0,00"></div>
       <div class="field-error" id="err_pl_invoice_valor"></div>
     </div>
     <div style="padding:16px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:10px;">
-      <button class="btn btn-ghost" onclick="document.getElementById('plInvoicePopupOverlay').remove(); renderPackingList('${fonte}');">Cancelar</button>
+      <button class="btn btn-ghost" onclick="plFecharInvoicePopup('${fonte}');">Cancelar</button>
       <button class="btn btn-primary" onclick="plConfirmarInvoice('${fonte}','${containerId}')">Confirmar</button>
     </div>
   `, 440);
   setTimeout(() => document.getElementById("pl_invoice_valor")?.focus(), 50);
+};
+window.plFecharInvoicePopup = function(fonte){
+  document.getElementById("plInvoicePopupOverlay")?.remove();
+  renderPackingList(fonte);
+  refrescarDetalheSeAberto(); // desfaz a caixinha "Já tenho a Invoice" do detalhe se foi cancelado
+};
+// detalhe do contêiner (Arquivo): marcar/desmarcar a Invoice depois do contêiner ter chegado
+window.plInvoiceDoDetalhe = function(el, containerId){
+  if (!authPodeEscrever()){ el.checked = false; authAvisoSoLeitura(); return; }
+  plAbrirInvoicePopup("logbox", containerId);
+};
+window.plVoltarParaPrevia = function(containerId){
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  pedirConfirmacao("Voltar para prévia", "Voltar este contêiner para Prévia?", "O valor do contêiner continua salvo e volta a poder ser editado na Previsão de Custos.", async () => {
+    await plToggleInvoiceConfirmada("logbox", containerId, false);
+    refrescarDetalheSeAberto();
+    if (typeof renderArquivo === "function") renderArquivo();
+  });
 };
 window.plConfirmarInvoice = async function(fonte, containerId){
   const valor = parseNum(document.getElementById("pl_invoice_valor").value);
@@ -5875,9 +5896,11 @@ window.plConfirmarInvoice = async function(fonte, containerId){
   if (error){ toast("Erro ao confirmar invoice.", "error"); return; }
   const container = PL_CONTAINERS[fonte].find(c => String(c.id) === String(containerId));
   if (container){ container.valor_container = valor; container.invoice_confirmada = true; }
-  toast("Invoice confirmada — contêiner movido pra seção de Invoice confirmada.");
+  toast(container && container.chegou_em ? "Invoice confirmada — valor travado na Previsão de Custos." : "Invoice confirmada — contêiner movido pra seção de Invoice confirmada.");
   document.getElementById("plInvoicePopupOverlay")?.remove();
   renderPackingList(fonte);
+  refrescarDetalheSeAberto();
+  if (typeof renderArquivo === "function") renderArquivo();
 };
 window.estimativaGalpaoEditar = function(origem, fonte, containerId){
   const wrap = document.getElementById(`estGalpaoWrap_${origem}_${containerId}`);
@@ -6953,6 +6976,9 @@ function containerDetalheHeaderHtml(container, fonte){
           <div class="field"><label>Valor do Frete (US$)</label><input type="text" inputmode="decimal" id="pld_frete_usd" class="mono-field" value="${container.valor_frete_usd ?? ""}" placeholder="0,00"></div>
           <div class="field"><label>Agente de Carga</label><select id="pld_agente" onchange="pldAgenteChange(this)">${agenteOptionsHtml}</select></div>
         </div>
+        ${fonte === "logbox" && container.chegou_em ? (container.invoice_confirmada
+          ? `<div style="margin-top:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12.5px;"><span style="font-weight:700; color:#166534;">✅ Invoice confirmada</span><button type="button" class="btn btn-ghost btn-sm" onclick="plVoltarParaPrevia('${container.id}')">Voltar para prévia</button></div>`
+          : `<label style="margin-top:10px; display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" onchange="plInvoiceDoDetalhe(this,'${container.id}')"> Já tenho a Invoice <span style="font-weight:500; color:var(--text-faint);">(hoje em prévia — o valor digitado acima entra como sugestão)</span></label>`) : ""}
         ${fonte === "logbox" && container.doc_bl_url ? `
         <div class="field-grid cols-3" style="margin-top:10px;">
           <div class="field"><label>Número do B/L</label><input type="text" readonly value="${escapeHtml(container.bl_numero || "—")}"></div>
