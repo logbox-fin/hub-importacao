@@ -1603,7 +1603,7 @@
             <div class="field"><label>Nome do Produto *</label><input type="text" id="f_nome_produto"><div class="field-error" id="err_nome_produto"></div></div>
             <div class="field"><label>Nome (Inglês)</label><input type="text" id="f_nome_ingles"></div>
             <div class="field"><label>Nome (Chinês)</label><input type="text" id="f_nome_chines"></div>
-            <div class="field" style="position:relative;"><label>NCM</label><input type="text" id="f_ncm" class="mono-field" placeholder="Buscar por código ou descrição..." autocomplete="off" oninput="fNcmBuscar()" onfocus="fNcmBuscar()"><div class="field-error" id="err_ncm"></div></div>
+            <div class="field" style="position:relative;"><label>NCM</label><input type="text" id="f_ncm" class="mono-field" placeholder="Buscar por código ou descrição..." autocomplete="off" oninput="fNcmBuscar()" onfocus="fNcmBuscar()" onchange="fNcmAplicarParametro()"><div class="field-error" id="err_ncm"></div></div>
             <div class="field"><label>Código de Barras (EAN)</label><input type="text" id="f_codigo_barras" class="mono-field"></div>
             <div class="field"><label>Marca</label><select id="f_marca"><option value="">— selecione —</option></select></div>
             <div class="field"><label>Comprador</label><select id="f_comprador"><option value="">— selecione —</option></select></div>
@@ -1614,7 +1614,7 @@
           <div class="field-grid cols-3">
             <div class="field"><label>Preço RMB</label><input type="text" inputmode="decimal" id="f_preco_rmb" class="mono-field" placeholder="0,00"><div class="field-error" id="err_preco_rmb"></div></div>
             <div class="field"><label>Valor DUIMP (USD)</label><input type="text" inputmode="decimal" id="f_valor_duimp_usd" class="mono-field" placeholder="0,00"><div class="field-error" id="err_valor_duimp_usd"></div></div>
-            <div class="field"><label title="Piso de US$ por kg líquido. Na Emitir P. List + Invoice, o Hub avisa se Valor Total USD ÷ Peso Líquido Total ficar abaixo deste valor. Se ficar vazio, vale o Parâmetro do NCM (aba Base NCM).">Parâmetro (US$/kg)</label><input type="text" inputmode="decimal" id="f_parametro_usd_kg" class="mono-field" placeholder="0,00"><div class="field-error" id="err_parametro_usd_kg"></div></div>
+            <div class="field"><label title="Piso de US$ por kg líquido. Na Emitir P. List + Invoice, o Hub avisa se Valor Total USD ÷ Peso Líquido Total ficar abaixo deste valor. Vem preenchido com o Parâmetro do NCM (aba Base NCM). Ao trocar o NCM, se o campo estiver vazio ou com o valor do NCM antigo, atualiza sozinho (ou zera se o NCM novo não tem Parâmetro). Valor digitado por você é mantido.">Parâmetro (US$/kg)</label><input type="text" inputmode="decimal" id="f_parametro_usd_kg" class="mono-field" placeholder="0,00"><div class="field-error" id="err_parametro_usd_kg"></div></div>
           </div>
         </fieldset>
         <fieldset>
@@ -4904,7 +4904,38 @@ window.addEventListener("scroll", ncmAcPosicionar, true);
 window.addEventListener("resize", ncmAcPosicionar);
 window.fNcmBuscar = function(){
   const el = document.getElementById("f_ncm");
-  ncmAcAbrir(el, n => { el.value = n.ncm; document.getElementById("err_ncm").textContent = ""; });
+  ncmAcAbrir(el, n => { el.value = n.ncm; document.getElementById("err_ncm").textContent = ""; fNcmAplicarParametro(); });
+};
+// Parâmetro (US$/kg) acompanha o NCM do cadastro: ao trocar o NCM, se o campo estiver vazio ou com o valor do NCM antigo, puxa o do NCM novo
+// (ou zera se o NCM novo não tem Parâmetro). Valor digitado pelo usuário (diferente do NCM antigo) é mantido, com aviso.
+let F_NCM_ANT = "";
+function ncmParamDe(txt){
+  const d = String(txt||"").replace(/\D/g,"");
+  if (!d) return null;
+  const n = (NCMS||[]).find(x => String(x.ncm||"").replace(/\D/g,"") === d);
+  if (!n) return null;
+  const v = n.parametro_usd_kg;
+  if (v === null || v === undefined || v === "") return null;
+  return Number.isFinite(Number(v)) ? String(Number(v)) : null;
+}
+window.fNcmAplicarParametro = async function(){
+  const el = document.getElementById("f_ncm"), campo = document.getElementById("f_parametro_usd_kg");
+  if (!el || !campo) return;
+  if (!NCMS.length){ const { data } = await db.from("imp_ncms").select("*").order("ncm"); NCMS = data || []; }
+  const novo = el.value.trim();
+  const dig = x => String(x||"").replace(/\D/g,"");
+  if (dig(novo) === dig(F_NCM_ANT)) return;
+  const velho = ncmParamDe(F_NCM_ANT), novoP = ncmParamDe(novo);
+  const atual = parseNum(campo.value);
+  const vazio = atual === null;
+  const igualVelho = velho !== null && atual !== null && Number(atual) === Number(velho);
+  F_NCM_ANT = novo;
+  if (vazio || igualVelho){
+    campo.value = novoP === null ? "" : novoP;
+    if (novoP === null && igualVelho) toast("Este NCM não tem Parâmetro na Base NCM — campo zerado.", "info");
+  } else if (novoP !== null && Number(atual) !== Number(novoP)){
+    toast("Parâmetro próprio (" + fmtN(atual) + ") mantido. O do NCM novo seria " + fmtN(novoP) + ".", "info");
+  }
 };
 
 async function loadProdutos(){
@@ -5030,6 +5061,7 @@ function limparForm(){
   document.getElementById("f_comprador").value = "";
   document.querySelectorAll(".field-error").forEach(e => e.textContent = "");
   document.querySelectorAll(".field input, .field select").forEach(e => e.classList.remove("invalid"));
+  F_NCM_ANT = "";
   updateCbmPreview();
 }
 function abrirNovo(){
@@ -5054,6 +5086,7 @@ window.abrirEdicao = function(id){
   document.getElementById("f_nome_ingles").value = p.nome_ingles || "";
   document.getElementById("f_nome_chines").value = p.nome_chines || "";
   document.getElementById("f_ncm").value = p.ncm || "";
+  F_NCM_ANT = p.ncm || "";
   document.getElementById("f_codigo_barras").value = p.codigo_barras || "";
   document.getElementById("f_marca").value = p.marca || "";
   document.getElementById("f_comprador").value = p.comprador || "";
@@ -5085,6 +5118,7 @@ window.abrirDuplicar = function(id){
   document.getElementById("f_nome_ingles").value = p.nome_ingles || "";
   document.getElementById("f_nome_chines").value = p.nome_chines || "";
   document.getElementById("f_ncm").value = p.ncm || "";
+  F_NCM_ANT = p.ncm || "";
   document.getElementById("f_codigo_barras").value = "";
   document.getElementById("f_marca").value = p.marca || "";
   document.getElementById("f_comprador").value = p.comprador || "";
