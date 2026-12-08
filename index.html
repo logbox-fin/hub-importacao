@@ -974,6 +974,7 @@
       <div class="toolbar">
         <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted);">💵 Previsão dos Custos — LOGBOX</div>
         <div class="spacer"></div>
+        <button class="btn btn-ghost" title="Lê o dólar (TX DOLAR) das DUIMPs já anexadas nos contêineres" onclick="duimpLoteAbrir()">💲 Puxar dólar das DUIMPs</button>
         <select id="pcFiltroPagos" onchange="renderPrevisaoCustos()">
           <option value="todos">Todos</option>
           <option value="nao_pagos">Apenas não pagos</option>
@@ -2919,6 +2920,8 @@ function renderPrevisaoCustos(){
   lista.sort((a, b) => compareDataComDesempate(a.eta, b.eta, a.nome, b.nome));
 
   const fmtEdit = v => (v === null || v === undefined || v === "") ? "" : fmtN(v, 2);
+  // Estim. Dólar: 2 casas, ou até 4 quando o dólar da DUIMP tem mais casas (ex.: 5,5606)
+  const fmtDolar = v => (v === null || v === undefined || v === "") ? "" : fmtN(v, Math.min(4, Math.max(2, (String(Number(v)).split(".")[1] || "").length)));
 
   if (!lista.length){
     tbody.innerHTML = `<tr><td colspan="12" class="empty-state">${PC_CONTAINERS.length ? "Nenhum contêiner com esse filtro." : "Nenhum contêiner LOGBOX cadastrado ainda."}</td></tr>`;
@@ -2951,7 +2954,7 @@ function renderPrevisaoCustos(){
           ? `US$ ${c.valor_container !== null && c.valor_container !== undefined ? fmtN(c.valor_container, 2) : "—"}`
           : `<span class="pc-editavel" title="Clique para editar" onclick="pcEditarCampo('${c.id}','valor_container',${c.valor_container === null || c.valor_container === undefined ? "null" : c.valor_container})">US$ ${c.valor_container !== null && c.valor_container !== undefined ? fmtN(c.valor_container, 2) : "—"}</span>`}</td>
         <td>${dataChegadaHtml}</td>
-        <td class="num"><input type="text" inputmode="decimal" class="mono-field pc-input" style="width:78px;" value="${fmtEdit(c.estimativa_dolar)}" onchange="pcSalvarCampo('${c.id}','estimativa_dolar', this.value)"></td>
+        <td class="num"><input type="text" inputmode="decimal" class="mono-field pc-input" style="width:78px;" value="${fmtDolar(c.estimativa_dolar)}" title="${duimpVazio(c.estimativa_dolar_original) ? "" : "Dólar da DUIMP. Estimativa original: " + fmtN(c.estimativa_dolar_original, 2)}" onchange="pcSalvarCampo('${c.id}','estimativa_dolar', this.value)"></td>
         <td class="num"><div class="pc-perc-wrap"><input type="text" inputmode="decimal" class="mono-field pc-input" style="width:44px;" value="${c.perc_imp_despesas ?? ""}" onchange="pcSalvarCampo('${c.id}','perc_imp_despesas', this.value)"><span class="pc-perc-sign">%</span></div></td>
         <td class="num" id="pcCell_prev_imp_despesas_manual_${c.id}">${impDesp !== null
           ? `<span class="pc-calc-chip pc-editavel" title="${escapeHtml(impTitulo)}" onclick="pcEditarCampo('${c.id}','prev_imp_despesas_manual',${impDesp})">${fmtN(impDesp, 2)}</span>${impInfo.manual ? `<span class="pc-manual-tag">✎ manual</span>` : ""}${impInfo.semFrete ? `<span class="pc-semfrete-tag" title="${c.valor_frete_usd > 0 ? "Falta a cotação (Estim. Dólar) para converter o frete" : "Preencha o frete no card do contêiner"}">⚠ SEM FRETE</span>` : ""}`
@@ -7196,7 +7199,8 @@ function renderDocumentosPopupBody(fonte, containerId){
       <label>${label}</label>
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         ${url ? `<button class="btn btn-ghost btn-sm" onclick="abrirDocumentoPrivado('${escJsStr(url)}')">📄 Ver PDF</button><button class="btn-icon" title="Remover" onclick="docsRemoverArquivo('${fonte}','${containerId}','${campo}')">🗑</button>` : `<span style="color:var(--text-faint); font-size:12px;">Nenhum enviado</span>`}
-        <label class="btn btn-ghost btn-sm" style="cursor:pointer; margin:0;">📎 ${url ? "Substituir" : "Enviar"} PDF<input type="file" accept="application/pdf" style="display:none;" onchange="docsUploadArquivo(event,'${fonte}','${containerId}','${campo}')"></label>
+        <label class="btn btn-ghost btn-sm" style="cursor:pointer; margin:0;">📎 ${url ? "Substituir" : "Enviar"} PDF<input type="file" accept="application/pdf" style="display:none;" onchange="${campo === "doc_duimp_url" ? `duimpUploadIniciar(event,'${fonte}','${containerId}')` : `docsUploadArquivo(event,'${fonte}','${containerId}','${campo}')`}"></label>
+        ${campo === "doc_duimp_url" && url ? `<button class="btn btn-ghost btn-sm" title="Lê o dólar (TX DOLAR) do PDF já anexado" onclick="duimpLerExistente('${fonte}','${containerId}')">💲 ${duimpVazio(container.dolar_duimp) ? "Ler dólar" : "Dólar: " + fmtN(container.dolar_duimp, 4)}</button>` : ""}
       </div>
     </div>`;
   };
@@ -7261,6 +7265,287 @@ function renderDocumentosPopupBody(fonte, containerId){
     </div>
   `, 520);
 }
+/* ---------- DUIMP: dólar real (LOGBOX) ----------
+   Ao anexar a DUIMP (ou clicar "💲 Ler dólar" numa já anexada) o Hub lê "TX DOLAR US$ x,xxxx" do PDF e abre uma
+   conferência editável. Ao confirmar: a Estim. Dólar do contêiner passa a ser o dólar da DUIMP (4 casas), a estimativa
+   antiga fica guardada em estimativa_dolar_original (Dashboard Analítico compara com ela) e a Prev. Câmbio / Prev.
+   IMP+Desp. são CONGELADAS no valor que estavam (a troca do dólar não mexe em nenhuma previsão). */
+function duimpNumBR(s){ const n = Number(String(s).replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : null; }
+function duimpParseTexto(texto){
+  const t = String(texto || "").replace(/\s+/g, " ");
+  let dolar = null, origem = "", calc = null, vmldUsd = null, vmldBrl = null;
+  const mv = t.match(/VMLD\s*:?\s*US\s*\$\s*([\d.]+,\d+)\s*R\s*\$\s*([\d.]+,\d+)/i);
+  if (mv){
+    vmldUsd = duimpNumBR(mv[1]); vmldBrl = duimpNumBR(mv[2]);
+    if (vmldUsd > 0 && vmldBrl > 0) calc = Math.round(vmldBrl / vmldUsd * 10000) / 10000;
+  }
+  const mt = t.match(/TX\.?\s*D[OÓ]LAR\s*(?:US\s*\$|USD)?\s*:?\s*([\d.]+,\d{2,6})/i);
+  if (mt){ dolar = duimpNumBR(mt[1]); origem = "TX DOLAR"; }
+  else if (calc !== null){ dolar = calc; origem = "VMLD"; }
+  return { dolar, origem, calc, vmldUsd, vmldBrl };
+}
+async function duimpTextoPdfBuffer(buf){
+  await blCarregarPdfJs();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const out = [];
+  const n = Math.min(pdf.numPages, 3);
+  for (let p = 1; p <= n; p++){
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    out.push(content.items.map(it => it.str).filter(x => x && x.trim()).join(" "));
+  }
+  return out.join(" \n ");
+}
+async function duimpLerArquivo(file){
+  try { return duimpParseTexto(await duimpTextoPdfBuffer(await file.arrayBuffer())); }
+  catch (e){ return { dolar: null, origem: "", calc: null, erro: String((e && e.message) || e) }; }
+}
+async function duimpLerDoStorage(valor){
+  let path = String(valor || "");
+  const marcador = "/container-docs/";
+  const idx = path.indexOf(marcador);
+  if (idx !== -1) path = decodeURIComponent(path.slice(idx + marcador.length));
+  try {
+    const { data, error } = await db.storage.from("container-docs").download(path);
+    if (error || !data) return { dolar: null, origem: "", calc: null, erro: "não consegui abrir o PDF" };
+    return await duimpLerArquivo(data);
+  } catch (e){ return { dolar: null, origem: "", calc: null, erro: "não consegui abrir o PDF" }; }
+}
+// Previsão Câmbio / IMP+Desp. dependem de Configurações (capatazia) e dos Fechamentos lançados
+async function duimpPrepararPrev(){
+  await garantirConfig();
+  const { data } = await db.from("imp_fechamento_container").select("container_id,vmld,frete,capatazia");
+  PC_FECHAMENTOS = {};
+  (data || []).forEach(f => { PC_FECHAMENTOS[String(f.container_id)] = f; });
+}
+const duimpVazio = v => v === null || v === undefined || v === "";
+// o que será congelado (só o que HOJE depende do dólar: câmbio calculado e IMP+Desp. calculado sem Real)
+function duimpPlanoCongelar(c){
+  const plano = { cambio: null, imp: null, patch: {} };
+  const lancado = pcCustoProdutoLancado(c);
+  const cambioAtual = pcPrevisaoCambio(c);
+  if (lancado === null && !c.prev_cambio_travado && duimpVazio(c.prev_cambio_manual) && cambioAtual !== null){
+    plano.cambio = round2(cambioAtual);
+    plano.patch.prev_cambio_manual = plano.cambio;
+    plano.patch.prev_cambio_travado = true;
+  }
+  if (duimpVazio(c.prev_imp_despesas_manual) && duimpVazio(c.real_imp_despesas)){
+    const info = impDespPrevInfo(c, cambioAtual);
+    if (info && info.valor !== null && info.valor !== undefined){
+      plano.imp = round2(info.valor);
+      plano.patch.prev_imp_despesas_manual = plano.imp;
+    }
+  }
+  return plano;
+}
+async function duimpAplicarDolar(containerId, dolar){
+  const { data: c, error: e0 } = await db.from("imp_containers").select("*").eq("id", containerId).maybeSingle();
+  if (e0 || !c) throw new Error("contêiner não encontrado");
+  const plano = duimpPlanoCongelar(c);
+  const patch = Object.assign({}, plano.patch, { estimativa_dolar: dolar, dolar_duimp: dolar });
+  if (duimpVazio(c.estimativa_dolar_original)) patch.estimativa_dolar_original = duimpVazio(c.estimativa_dolar) ? null : Number(c.estimativa_dolar);
+  const { error } = await db.from("imp_containers").update(patch).eq("id", containerId);
+  if (error) throw new Error(error.message);
+  [(PL_CONTAINERS && PL_CONTAINERS.logbox) || [], PC_CONTAINERS || []].forEach(lista => {
+    const x = lista.find(y => String(y.id) === String(containerId));
+    if (x) Object.assign(x, patch);
+  });
+  return { plano, anterior: c.estimativa_dolar };
+}
+let DUIMP_CONF = null;
+window.duimpUploadIniciar = async function(evt, fonte, containerId){
+  const file = evt.target.files[0];
+  if (!file) return;
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); evt.target.value = ""; return; }
+  toast("Lendo a DUIMP…");
+  const r = await duimpLerArquivo(file);
+  evt.target.value = "";
+  await duimpAbrirConf({ fonte, containerId, file, r });
+};
+window.duimpLerExistente = async function(fonte, containerId){
+  const c = PL_CONTAINERS[fonte] && PL_CONTAINERS[fonte].find(x => x.id === containerId);
+  if (!c || !c.doc_duimp_url) return;
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  toast("Lendo a DUIMP…");
+  const r = await duimpLerDoStorage(c.doc_duimp_url);
+  await duimpAbrirConf({ fonte, containerId, file: null, r });
+};
+async function duimpAbrirConf(base){
+  await duimpPrepararPrev();
+  DUIMP_CONF = Object.assign({}, base, { dolarStr: base.r.dolar !== null && base.r.dolar !== undefined ? String(base.r.dolar).replace(".", ",") : "" });
+  duimpRenderConf();
+}
+window.duimpCampoChange = function(v){ if (!DUIMP_CONF) return; DUIMP_CONF.dolarStr = v; duimpRenderConf(); };
+window.duimpFecharConf = function(){ document.getElementById("duimpConfOverlay")?.remove(); DUIMP_CONF = null; };
+function duimpRenderConf(){
+  const st = DUIMP_CONF; if (!st) return;
+  const c = PL_CONTAINERS[st.fonte] && PL_CONTAINERS[st.fonte].find(x => x.id === st.containerId);
+  const r = st.r || {};
+  const dolar = parseNum(st.dolarStr);
+  const ok = dolar !== null && dolar > 0;
+  const estranho = ok && (dolar < 3 || dolar > 10);
+  let banner;
+  if (r.origem === "TX DOLAR"){
+    const bate = r.calc !== null && r.calc !== undefined && Math.abs(r.calc - r.dolar) < 0.0006;
+    banner = `<div style="margin-bottom:14px; font-size:12px; color:#166534; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:9px 12px;">✅ Achei "TX DOLAR" no PDF: <b>${fmtN(r.dolar, 4)}</b>${bate ? ` — confere com VMLD em R$ ÷ VMLD em US$ (${fmtN(r.calc, 4)}).` : (r.calc ? ` — mas VMLD em R$ ÷ US$ dá ${fmtN(r.calc, 4)}; confira.` : ".")}</div>`;
+  } else if (r.origem === "VMLD"){
+    banner = `<div style="margin-bottom:14px; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px;">⚠ Não achei "TX DOLAR" no PDF. Calculei pelo VMLD (R$ ÷ US$) = <b>${fmtN(r.calc, 4)}</b>. Confira antes de confirmar.</div>`;
+  } else {
+    banner = `<div style="margin-bottom:14px; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px;">⚠ Não consegui ler o dólar neste PDF${r.erro ? " (" + escapeHtml(r.erro) + ")" : ""}. Digite o valor da "TX DOLAR" da DUIMP.</div>`;
+  }
+  let efeito = "";
+  if (c){
+    const plano = duimpPlanoCongelar(c);
+    const orig = duimpVazio(c.estimativa_dolar_original) ? c.estimativa_dolar : c.estimativa_dolar_original;
+    const linhas = [];
+    linhas.push(`Estim. Dólar: <b>${duimpVazio(c.estimativa_dolar) ? "—" : fmtN(c.estimativa_dolar, 4)}</b> → <b>${ok ? fmtN(dolar, 4) : "—"}</b>${duimpVazio(orig) ? "" : ` (a estimativa ${fmtN(orig, 2)} fica guardada para a comparação estimado × real)`}`);
+    linhas.push(plano.cambio !== null ? `Prev. Câmbio congelada em <b>R$ ${fmtN(plano.cambio, 2)}</b>` : `Prev. Câmbio não muda (já está fixa ou vem do Fechamento)`);
+    linhas.push(plano.imp !== null ? `Prev. IMP+Desp. congelada em <b>R$ ${fmtN(plano.imp, 2)}</b>` : `Prev. IMP+Desp. não muda (já está fixa ou não depende do dólar)`);
+    efeito = `<div style="font-size:12px; color:var(--text-muted); background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:10px 12px; line-height:1.7;">${linhas.join("<br>")}</div>`;
+  }
+  abrirOverlayDinamico("duimpConfOverlay", `
+    <div style="padding:18px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+      <h2 class="modal-title" style="margin:0;">💲 Dólar da DUIMP — ${escapeHtml(c ? c.nome : "")}</h2>
+      <button onclick="duimpFecharConf()" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
+    </div>
+    <div style="padding:20px 24px; max-height:65vh; overflow:auto;">
+      ${banner}
+      <div class="field" style="margin-bottom:14px;"><label>Dólar da DUIMP (R$ por US$) <span style="color:#dc2626;">*</span></label><input type="text" inputmode="decimal" class="mono-field" value="${escapeHtml(st.dolarStr)}" onchange="duimpCampoChange(this.value)"></div>
+      ${estranho ? `<div style="margin-bottom:12px; font-size:12px; color:#b45309; font-weight:600;">⚠ Valor fora do normal (entre 3 e 10) — confira.</div>` : ""}
+      ${efeito}
+    </div>
+    <div style="padding:16px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button class="btn btn-ghost" onclick="duimpFecharConf()">Cancelar</button>
+      ${st.file ? `<button class="btn btn-ghost" onclick="duimpConfirmar(false)">Só anexar o PDF (sem dólar)</button>` : ""}
+      <button class="btn btn-primary" ${ok ? "" : "disabled style=\"opacity:.45; cursor:not-allowed;\""} onclick="duimpConfirmar(true)">✅ Confirmar${st.file ? " e salvar" : ""}</button>
+    </div>
+  `, 600);
+}
+window.duimpConfirmar = async function(comDolar){
+  const st = DUIMP_CONF; if (!st) return;
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  const dolar = comDolar ? parseNum(st.dolarStr) : null;
+  if (comDolar && !(dolar > 0)){ toast("Informe o dólar da DUIMP.", "error"); return; }
+  try {
+    if (st.file){
+      toast("Enviando a DUIMP…");
+      const path = `${st.fonte}/${st.containerId}/doc_duimp_url-${Date.now()}-${sanitizeFileName(st.file.name)}`;
+      const { error: upErr } = await db.storage.from("container-docs").upload(path, st.file, { upsert: true, contentType: "application/pdf" });
+      if (upErr) throw new Error("envio do PDF: " + upErr.message);
+      const { error } = await db.from("imp_containers").update({ doc_duimp_url: path }).eq("id", st.containerId);
+      if (error) throw new Error(error.message);
+      const c = PL_CONTAINERS[st.fonte] && PL_CONTAINERS[st.fonte].find(x => x.id === st.containerId);
+      if (c) c.doc_duimp_url = path;
+    }
+    if (comDolar) await duimpAplicarDolar(st.containerId, dolar);
+  } catch (e){ toast("Erro: " + e.message, "error"); return; }
+  const { fonte, containerId } = st;
+  duimpFecharConf();
+  toast(comDolar ? "Dólar da DUIMP aplicado (previsões congeladas)." : "DUIMP anexada.");
+  renderDocumentosPopupBody(fonte, containerId);
+  await refrescarTelasContainer(fonte);
+  refrescarDetalheSeAberto();
+};
+
+/* ---- lote: lê o dólar de TODAS as DUIMPs já anexadas e deixa conferir/aplicar (Previsão de Custos) ---- */
+let DUIMP_LOTE = null;
+window.duimpLoteFechar = function(){ document.getElementById("duimpLoteOverlay")?.remove(); DUIMP_LOTE = null; };
+window.duimpLoteAbrir = async function(){
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  abrirOverlayDinamico("duimpLoteOverlay", `<div style="padding:28px 24px;"><div style="font-weight:700; margin-bottom:6px;">💲 Lendo as DUIMPs já anexadas…</div><div id="duimpLoteProg" style="font-size:13px; color:var(--text-muted);">preparando…</div></div>`, 980);
+  try {
+    await duimpPrepararPrev();
+    const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox").not("doc_duimp_url", "is", null).neq("doc_duimp_url", "");
+    if (error) throw new Error(error.message);
+    const lista = (data || []).slice().sort((a, b) => compareNatural(a.nome, b.nome));
+    const linhas = [];
+    for (let i = 0; i < lista.length; i++){
+      const prog = document.getElementById("duimpLoteProg");
+      if (prog) prog.textContent = `Lendo ${i + 1} de ${lista.length}: ${lista[i].nome}…`;
+      const r = await duimpLerDoStorage(lista[i].doc_duimp_url);
+      linhas.push({ c: lista[i], r });
+    }
+    DUIMP_LOTE = { linhas };
+    duimpLoteRender();
+  } catch (e){
+    document.getElementById("duimpLoteOverlay")?.remove();
+    toast("Erro ao ler as DUIMPs: " + e.message, "error");
+  }
+};
+function duimpLoteRender(){
+  const st = DUIMP_LOTE; if (!st) return;
+  const iguais = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && Math.abs(Number(a) - Number(b)) < 0.00005;
+  const trs = st.linhas.map((l, i) => {
+    const c = l.c, r = l.r;
+    const salvo = duimpVazio(c.dolar_duimp) ? null : Number(c.dolar_duimp);
+    const aplicado = salvo !== null && r.dolar !== null && r.dolar !== undefined && iguais(salvo, r.dolar);
+    const diferente = salvo !== null && r.dolar !== null && r.dolar !== undefined && !aplicado;
+    const marcar = r.dolar !== null && r.dolar !== undefined && salvo === null;
+    const valor = (l.valor !== undefined) ? l.valor : (r.dolar !== null && r.dolar !== undefined ? String(r.dolar).replace(".", ",") : "");
+    let leitura;
+    if (r.origem === "TX DOLAR") leitura = `<span style="color:#166534;">${fmtN(r.dolar, 4)}</span>${r.calc !== null && r.calc !== undefined && Math.abs(r.calc - r.dolar) < 0.0006 ? ` <span title="VMLD R$ ÷ US$ confere" style="color:#166534;">✔</span>` : (r.calc ? ` <span style="color:#b45309;" title="VMLD R$ ÷ US$ = ${fmtN(r.calc, 4)}">⚠ ${fmtN(r.calc, 4)}</span>` : "")}`;
+    else if (r.origem === "VMLD") leitura = `<span style="color:#b45309;" title="Não achei TX DOLAR; calculado pelo VMLD">${fmtN(r.calc, 4)} (calc. VMLD)</span>`;
+    else leitura = `<span style="color:#b91c1c;">não li${r.erro ? " — " + escapeHtml(r.erro) : ""}</span>`;
+    const status = aplicado ? `<span style="color:#166534;">já aplicado</span>` : (diferente ? `<span style="color:#b45309;" title="O dólar salvo é diferente do lido no PDF">⚠ salvo ${fmtN(salvo, 4)}</span>` : `<span style="color:var(--text-faint);">pendente</span>`);
+    return `<tr>
+      <td style="padding:6px 8px;"><input type="checkbox" id="duimpLoteSel_${i}" ${(l.marcar !== undefined ? l.marcar : marcar) ? "checked" : ""} ${aplicado ? "" : ""}></td>
+      <td style="padding:6px 8px; font-weight:700;">${escapeHtml(c.nome)}</td>
+      <td style="padding:6px 8px; text-align:right;" class="mono">${duimpVazio(c.estimativa_dolar_original) ? (duimpVazio(c.estimativa_dolar) ? "—" : fmtN(c.estimativa_dolar, 4)) : fmtN(c.estimativa_dolar_original, 4)}</td>
+      <td style="padding:6px 8px; text-align:right;" class="mono">${leitura}</td>
+      <td style="padding:6px 8px;">${status}</td>
+      <td style="padding:6px 8px;"><input type="text" inputmode="decimal" class="mono-field" style="width:92px;" id="duimpLoteVal_${i}" value="${escapeHtml(valor)}"></td>
+    </tr>`;
+  }).join("");
+  abrirOverlayDinamico("duimpLoteOverlay", `
+    <div style="padding:18px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+      <h2 class="modal-title" style="margin:0;">💲 Dólar das DUIMPs já anexadas</h2>
+      <button onclick="duimpLoteFechar()" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
+    </div>
+    <div style="padding:16px 24px; max-height:62vh; overflow:auto;">
+      <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px; line-height:1.6;">Revise o valor de cada contêiner (pode editar). Ao aplicar, a Estim. Dólar vira o dólar da DUIMP, a estimativa antiga fica guardada e a Prev. Câmbio / Prev. IMP+Desp. ainda não congeladas são congeladas no valor atual. Marcados: só os que ainda não tinham dólar da DUIMP.</div>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead><tr style="text-align:left; border-bottom:1px solid var(--border); color:var(--text-muted); font-size:11.5px; text-transform:uppercase;">
+          <th style="padding:6px 8px;"></th><th style="padding:6px 8px;">Contêiner</th><th style="padding:6px 8px; text-align:right;">Estimativa</th><th style="padding:6px 8px; text-align:right;">Lido no PDF</th><th style="padding:6px 8px;">Situação</th><th style="padding:6px 8px;">Aplicar</th>
+        </tr></thead>
+        <tbody>${trs || `<tr><td colspan="6" class="empty-state">Nenhuma DUIMP anexada ainda.</td></tr>`}</tbody>
+      </table>
+      <div id="duimpLoteMsg" style="margin-top:12px; font-size:12.5px; font-weight:600;"></div>
+    </div>
+    <div style="padding:16px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:10px;">
+      <button class="btn btn-ghost" onclick="duimpLoteFechar()">Fechar</button>
+      <button class="btn btn-primary" id="duimpLoteBtn" onclick="duimpLoteAplicar()">✅ Aplicar marcados</button>
+    </div>
+  `, 980);
+}
+window.duimpLoteAplicar = async function(){
+  const st = DUIMP_LOTE; if (!st) return;
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  // guarda o que está digitado/marcado (o render refaz a tabela)
+  st.linhas.forEach((l, i) => {
+    l.valor = document.getElementById("duimpLoteVal_" + i)?.value ?? l.valor;
+    l.marcar = !!document.getElementById("duimpLoteSel_" + i)?.checked;
+  });
+  const alvo = st.linhas.filter(l => l.marcar);
+  if (!alvo.length){ toast("Marque pelo menos um contêiner.", "error"); return; }
+  const invalidos = alvo.filter(l => !(parseNum(l.valor) > 0));
+  if (invalidos.length){ toast("Informe o dólar de: " + invalidos.map(l => l.c.nome).join(", "), "error"); return; }
+  const btn = document.getElementById("duimpLoteBtn"), msg = document.getElementById("duimpLoteMsg");
+  if (btn) btn.disabled = true;
+  let ok = 0; const erros = [];
+  for (let i = 0; i < alvo.length; i++){
+    if (msg) msg.textContent = `Aplicando ${i + 1} de ${alvo.length}: ${alvo[i].c.nome}…`;
+    try {
+      await duimpAplicarDolar(alvo[i].c.id, parseNum(alvo[i].valor));
+      alvo[i].c.dolar_duimp = parseNum(alvo[i].valor);
+      ok++;
+    } catch (e){ erros.push(`${alvo[i].c.nome}: ${e.message}`); }
+  }
+  if (erros.length) toast(`${ok} aplicado(s). Erros: ${erros.join(" · ")}`, "error");
+  else toast(`${ok} contêiner(es) atualizado(s) com o dólar da DUIMP.`);
+  duimpLoteFechar();
+  if (typeof loadPrevisaoCustos === "function") loadPrevisaoCustos();
+};
+
 /* ---------- Nota Fiscal (NF-e / DANFE) — LOGBOX e MTI ----------
    Upload do PDF no pop-up Documentos: lê número, série e chave de acesso (44 dígitos) no próprio navegador,
    abre uma conferência editável e, ao confirmar, grava o PDF + nf_numero/nf_serie/nf_chave e coloca
@@ -8410,9 +8695,10 @@ function renderDashboardAnalitico(d){
       }).join("") : `<div class="empty-state">Nenhum contêiner chegou ainda.</div>`}
     </div>`;
 
-  const cambioFechados = logboxTodos.filter(c => c.real_cambio !== null && c.real_cambio !== undefined && c.real_cambio !== "" && c.valor_container && c.estimativa_dolar)
+  const cambioFechados = logboxTodos.filter(c => c.real_cambio !== null && c.real_cambio !== undefined && c.real_cambio !== "" && c.valor_container && (c.estimativa_dolar_original || c.estimativa_dolar))
     .map(c => {
-      const estimado = round2(Number(c.valor_container) * Number(c.estimativa_dolar));
+      // estimativa ORIGINAL (guardada quando o dólar da DUIMP substitui a Estim. Dólar); sem ela, a própria Estim. Dólar
+      const estimado = round2(Number(c.valor_container) * Number(c.estimativa_dolar_original || c.estimativa_dolar));
       const real = Number(c.real_cambio);
       const diffPct = estimado ? round2(((real - estimado) / estimado) * 100) : null;
       return { nome: c.nome, estimado, real, diffPct };
@@ -8505,22 +8791,29 @@ async function loadPainelGeral(){
 
   const registros = [];
 
+  // PREVISTO é mantido MESMO depois do Real lançado (pedido de Wissam, dez/2026): cada item gera um registro Previsto
+  // (no mês em que estava previsto) e, se já foi pago, um registro Real (no mês em que foi pago). Registro Previsto de
+  // item já pago leva pago:true — aparece na coluna Previsto, mas NÃO entra nos KPIs de "próximos dias" (já saiu do caixa).
   logbox.forEach(c => {
     const dataBase = c.chegou_em ? String(c.chegou_em).slice(0, 10) : c.eta;
-    if (dataBase){
-      const temRealImp = c.real_imp_despesas !== null && c.real_imp_despesas !== undefined && c.real_imp_despesas !== "";
-      const valorImp = temRealImp ? Number(c.real_imp_despesas) : previsaoImpDespesas(c);
-      if (valorImp !== null && valorImp !== undefined) registros.push({ categoria: "despesas", real: temRealImp, data: dataBase, valor: valorImp, nome: c.nome });
-    }
+    const temRealImp = c.real_imp_despesas !== null && c.real_imp_despesas !== undefined && c.real_imp_despesas !== "";
+    const valorPrevImp = previsaoImpDespesas(c);
+    // Despesas+Impostos: previsto no mês do ETA (se já pago) ou da chegada/ETA (se ainda aberto — como sempre foi)
+    const dataPrevImp = temRealImp ? (c.eta || dataBase) : dataBase;
+    if (dataPrevImp && valorPrevImp !== null && valorPrevImp !== undefined) registros.push({ categoria: "despesas", real: false, pago: temRealImp, data: dataPrevImp, valor: valorPrevImp, nome: c.nome });
+    if (temRealImp && dataBase) registros.push({ categoria: "despesas", real: true, data: dataBase, valor: Number(c.real_imp_despesas), nome: c.nome });
+
     // Câmbio NÃO segue a chegada (ETA): usa a data de fechamento lançada ou a data de competência da Previsão de Custos;
     // sem nenhuma das duas, estima ETA + 2 meses e 15 dias, jogado pro próximo dia útil (pedido de Wissam)
     const etaBaseCambio = c.eta || (c.chegou_em ? String(c.chegou_em).slice(0, 10) : null);
-    const dataCambio = c.data_fechamento_cambio || c.prev_data_cambio_manual || dataMaisMesesDiasProxDiaUtil(etaBaseCambio, 2, 15);
-    if (dataCambio){
-      const temRealCambio = c.real_cambio !== null && c.real_cambio !== undefined && c.real_cambio !== "";
-      const valorCambio = temRealCambio ? Number(c.real_cambio) : previsaoCambio(c);
-      if (valorCambio !== null && valorCambio !== undefined) registros.push({ categoria: "cambio", real: temRealCambio, data: dataCambio, valor: valorCambio, nome: c.nome });
-    }
+    const dataEstimadaCambio = c.prev_data_cambio_manual || dataMaisMesesDiasProxDiaUtil(etaBaseCambio, 2, 15);
+    const dataCambio = c.data_fechamento_cambio || dataEstimadaCambio;
+    const temRealCambio = c.real_cambio !== null && c.real_cambio !== undefined && c.real_cambio !== "";
+    const valorPrevCambio = previsaoCambio(c);
+    // previsto: sempre na data ESTIMADA (a de fechamento só vale pro Real)
+    const dataPrevCambio = temRealCambio ? dataEstimadaCambio : dataCambio;
+    if (dataPrevCambio && valorPrevCambio !== null && valorPrevCambio !== undefined) registros.push({ categoria: "cambio", real: false, pago: temRealCambio, data: dataPrevCambio, valor: valorPrevCambio, nome: c.nome });
+    if (temRealCambio && dataCambio) registros.push({ categoria: "cambio", real: true, data: dataCambio, valor: Number(c.real_cambio), nome: c.nome });
   });
 
   mti.forEach(c => {
@@ -8529,7 +8822,10 @@ async function loadPainelGeral(){
     const valorParcela = round2(Number(c.valor_container) / parcelas.length);
     parcelas.forEach((p, idx) => {
       if (!p.vencimento) return;
-      registros.push({ categoria: "mti", real: !!p.paga, data: String(p.vencimento).slice(0, 10), valor: valorParcela, nome: `${c.nome} · Parcela ${idx + 1}/${parcelas.length}` });
+      const nome = `${c.nome} · Parcela ${idx + 1}/${parcelas.length}`;
+      const data = String(p.vencimento).slice(0, 10);
+      registros.push({ categoria: "mti", real: false, pago: !!p.paga, data, valor: valorParcela, nome });
+      if (p.paga) registros.push({ categoria: "mti", real: true, data, valor: valorParcela, nome });
     });
   });
 
@@ -8620,7 +8916,7 @@ function renderPainelGeral(){
     let real = 0, previsto = 0;
     registros.forEach(r => {
       const dt = new Date(r.data + "T00:00:00");
-      if (dt >= hoje && dt <= limite){ if (r.real) real += r.valor; else previsto += r.valor; }
+      if (dt >= hoje && dt <= limite){ if (r.real) real += r.valor; else if (!r.pago) previsto += r.valor; }
     });
     return { real, previsto, total: real + previsto };
   };
@@ -8714,7 +9010,7 @@ function renderPainelGeral(){
     <div class="dash-section">
       <div class="dash-section-title">📊 Fluxo de caixa projetado por mês (R$)</div>
       ${periodoHtml}
-      <div class="an-legend"><span class="pg-kpi-previsto">● Previsto (estimado)</span><span class="pg-kpi-real">● Real (já lançado)</span><span style="margin-left:auto; font-size:11px;">clique num valor pra ver o detalhe · o saldo acumulado soma só os meses visíveis</span></div>
+      <div class="an-legend"><span class="pg-kpi-previsto">● Previsto (estimado — fica mesmo depois de pago, no mês previsto)</span><span class="pg-kpi-real">● Real (já lançado, no mês do pagamento)</span><span style="margin-left:auto; font-size:11px;">clique num valor pra ver o detalhe · o saldo acumulado soma só os meses visíveis</span></div>
       <div class="pg-wrap">
       <table class="an-table pg-table">
         <thead>
@@ -8759,7 +9055,7 @@ window.pgAbrirDrilldown = function(categoria, mes, real){
       <button onclick="document.getElementById('pgDrilldownOverlay').remove()" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
     </div>
     <div style="padding:16px 24px; max-height:420px; overflow-y:auto;">
-      ${itens.length ? itens.map(i => `<div class="dash-status-row"><span>${escapeHtml(i.nome)}</span><b class="mono">R$ ${fmtN(i.valor, 2)}</b></div>`).join("") : `<div class="empty-state">Nenhum item.</div>`}
+      ${itens.length ? itens.map(i => `<div class="dash-status-row"><span>${escapeHtml(i.nome)}${i.pago ? ` <span style="color:#166534; font-size:11px; font-weight:700;">✔ já pago</span>` : ""}</span><b class="mono">R$ ${fmtN(i.valor, 2)}</b></div>`).join("") : `<div class="empty-state">Nenhum item.</div>`}
     </div>
     <div style="padding:14px 24px; border-top:1px solid var(--border); display:flex; justify-content:space-between; font-weight:800;">
       <span>Total</span><span class="mono">R$ ${fmtN(total, 2)}</span>
