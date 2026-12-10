@@ -569,10 +569,16 @@
   .pc-valor-pill.invoice{ background:var(--success-soft); color:#166534; }
 
   table.pc-table tbody tr.pc-row-pago{ background: var(--success-soft); }
-  table.pc-table tbody tr.pc-row-pago td:first-child{ border-left:3px solid var(--success); }
-  table.pc-table tbody tr:not(.pc-row-pago) td:first-child{ border-left:3px solid var(--warn); }
+  table.pc-table tbody tr.pc-row-pago td:first-child{ background:var(--success-soft); box-shadow:inset 3px 0 0 var(--success), 2px 0 5px -2px rgba(15,23,42,.18); }
+  table.pc-table tbody tr:not(.pc-row-pago) td:first-child{ background:var(--surface); box-shadow:inset 3px 0 0 var(--warn), 2px 0 5px -2px rgba(15,23,42,.18); }
+  table.pc-table tbody td:first-child{ position:sticky; left:0; z-index:2; }
+  table.pc-table thead th:first-child{ position:sticky; left:0; top:0; z-index:5; background:var(--surface-alt); }
+  .pc-cols-menu{ position:absolute; right:0; top:calc(100% + 6px); z-index:60; background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:0 10px 30px rgba(15,23,42,.18); padding:10px 12px; min-width:250px; max-height:70vh; overflow:auto; }
+  .pc-cols-menu label{ display:flex; align-items:center; gap:8px; padding:5px 4px; font-size:13px; cursor:pointer; text-align:left; }
+  .pc-cols-menu .pc-cols-fixa{ color:var(--text-faint); cursor:default; }
+  .pc-cols-menu .pc-cols-rodape{ border-top:1px solid var(--border); margin-top:6px; padding-top:8px; }
   table.pc-table tbody tr.pc-row-semfrete td{ border-top:2px solid var(--danger); border-bottom:2px solid var(--danger); }
-  table.pc-table tbody tr.pc-row-semfrete td:first-child{ border-left:4px solid var(--danger); }
+  table.pc-table tbody tr.pc-row-semfrete td:first-child{ box-shadow:inset 4px 0 0 var(--danger), 2px 0 5px -2px rgba(15,23,42,.18); }
   table.pc-table tbody tr.pc-row-semfrete td:last-child{ border-right:2px solid var(--danger); }
   .pc-semfrete-tag{ display:block; margin-top:3px; font-size:10.5px; font-weight:700; color:var(--danger); letter-spacing:.2px; white-space:nowrap; }
   .pc-manual-tag{ display:block; margin-top:3px; font-size:10.5px; font-weight:700; color:var(--text-muted); letter-spacing:.2px; white-space:nowrap; }
@@ -981,6 +987,10 @@
         <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted);">💵 Previsão dos Custos — LOGBOX</div>
         <div class="spacer"></div>
         <button class="btn btn-ghost" title="Lê o dólar (TX DOLAR) das DUIMPs já anexadas nos contêineres" onclick="duimpLoteAbrir()">💲 Puxar dólar das DUIMPs</button>
+        <div style="position:relative;">
+          <button class="btn btn-ghost" id="pcColsBtn" title="Escolher quais colunas aparecem" onclick="pcColunasToggle(event)">👁 Colunas</button>
+          <div id="pcColsMenu" class="pc-cols-menu" style="display:none;" onclick="event.stopPropagation()"></div>
+        </div>
         <select id="pcFiltroPagos" onchange="renderPrevisaoCustos()">
           <option value="todos">Todos</option>
           <option value="nao_pagos">Apenas não pagos</option>
@@ -2932,7 +2942,46 @@ function cambioVariacaoInfo(c){
   if (!pago || !(duimp > 0) || !(usd > 0)) return null;
   return { pago: pago.valor, origem: pago.origem, duimp, dif: pago.valor - duimp, valorBRL: (pago.valor - duimp) * usd, perc: pago.valor / duimp - 1 };
 }
+/* Ocultar colunas da Previsão de Custos — a coluna 1 (Container) é fixa e nunca some. A escolha fica no navegador. */
+const PC_COLUNAS = [[2,"Status"],[3,"Status Valor"],[4,"Valor USD"],[5,"Data de Chegada ou Previsão"],[6,"Dólar"],[7,"% Prev. IMP+Desp."],[8,"Prev. IMP+Desp. (R$)"],[9,"Real IMP+Desp. (R$)"],[10,"Prev. Câmbio (R$)"],[11,"Data Câmbio"],[12,"Real Câmbio (R$)"],[13,"Dólar Pago"],[14,"Var. Cambial (R$)"]];
+let PC_COLS_OCULTAS = [];
+try {
+  const rawCols = JSON.parse(localStorage.getItem("pcColsOcultas") || "[]");
+  if (Array.isArray(rawCols)) PC_COLS_OCULTAS = rawCols.filter(n => Number.isInteger(n) && n >= 2 && n <= 14);
+} catch(e){}
+function pcColunasSalvar(){ try { localStorage.setItem("pcColsOcultas", JSON.stringify(PC_COLS_OCULTAS)); } catch(e){} }
+function pcColunasAplicar(){
+  let st = document.getElementById("pcColsStyle");
+  if (!st){ st = document.createElement("style"); st.id = "pcColsStyle"; document.head.appendChild(st); }
+  st.textContent = PC_COLS_OCULTAS.map(n => `table.pc-table th:nth-child(${n}), table.pc-table td:nth-child(${n}){ display:none; }`).join("\n");
+  const b = document.getElementById("pcColsBtn");
+  if (b) b.textContent = PC_COLS_OCULTAS.length ? `👁 Colunas (${PC_COLUNAS.length + 1 - PC_COLS_OCULTAS.length}/${PC_COLUNAS.length + 1})` : "👁 Colunas";
+}
+function pcColunasRenderMenu(){
+  const m = document.getElementById("pcColsMenu"); if (!m) return;
+  m.innerHTML = `<label class="pc-cols-fixa" title="Sempre visível"><input type="checkbox" checked disabled> Container (fixa)</label>`
+    + PC_COLUNAS.map(([n, nome]) => `<label><input type="checkbox" ${PC_COLS_OCULTAS.includes(n) ? "" : "checked"} onchange="pcColunaMarcar(${n}, this.checked)"> ${escapeHtml(nome)}</label>`).join("")
+    + `<div class="pc-cols-rodape"><button class="btn btn-ghost btn-sm" onclick="pcColunasMostrarTodas()">Mostrar todas</button></div>`;
+}
+window.pcColunasToggle = function(ev){
+  if (ev) ev.stopPropagation();
+  const m = document.getElementById("pcColsMenu"); if (!m) return;
+  const abrir = m.style.display === "none";
+  if (abrir) pcColunasRenderMenu();
+  m.style.display = abrir ? "block" : "none";
+};
+window.pcColunaMarcar = function(n, visivel){
+  PC_COLS_OCULTAS = PC_COLS_OCULTAS.filter(x => x !== n);
+  if (!visivel) PC_COLS_OCULTAS.push(n);
+  pcColunasSalvar(); pcColunasAplicar();
+};
+window.pcColunasMostrarTodas = function(){
+  PC_COLS_OCULTAS = []; pcColunasSalvar(); pcColunasAplicar(); pcColunasRenderMenu();
+};
+document.addEventListener("click", () => { const m = document.getElementById("pcColsMenu"); if (m) m.style.display = "none"; });
+
 function renderPrevisaoCustos(){
+  pcColunasAplicar();
   const tbody = document.getElementById("pcTbody");
   const kpisEl = document.getElementById("prevCustosKpis");
   if (!tbody) return;
@@ -7546,12 +7595,12 @@ function duimpLoteRender(){
     else leitura = `<span style="color:#b91c1c;">não li${r.erro ? " — " + escapeHtml(r.erro) : ""}</span>`;
     const status = aplicado ? `<span style="color:#166534;">já aplicado</span>` : (diferente ? `<span style="color:#b45309;" title="O dólar salvo é diferente do lido no PDF">⚠ salvo ${fmtN(salvo, 4)}</span>` : `<span style="color:var(--text-faint);">pendente</span>`);
     return `<tr>
-      <td style="padding:6px 8px;"><input type="checkbox" id="duimpLoteSel_${i}" ${(l.marcar !== undefined ? l.marcar : marcar) ? "checked" : ""} ${aplicado ? "" : ""}></td>
+      <td style="padding:6px 8px;"><input type="checkbox" id="duimpLoteSel_${i}" onchange="duimpLoteAtualizarContagem()" ${(l.marcar !== undefined ? l.marcar : marcar) ? "checked" : ""}></td>
       <td style="padding:6px 8px; font-weight:700;">${escapeHtml(c.nome)}</td>
       <td style="padding:6px 8px; text-align:right;" class="mono">${duimpVazio(c.estimativa_dolar_original) ? (duimpVazio(c.estimativa_dolar) ? "—" : fmtN(c.estimativa_dolar, 4)) : fmtN(c.estimativa_dolar_original, 4)}</td>
       <td style="padding:6px 8px; text-align:right;" class="mono">${leitura}</td>
       <td style="padding:6px 8px;">${status}</td>
-      <td style="padding:6px 8px;"><input type="text" inputmode="decimal" class="mono-field" style="width:92px;" id="duimpLoteVal_${i}" value="${escapeHtml(valor)}"></td>
+      <td style="padding:6px 8px;"><input type="text" inputmode="decimal" class="mono-field" style="width:92px;" id="duimpLoteVal_${i}" oninput="duimpLoteAtualizarContagem()" value="${escapeHtml(valor)}"></td>
     </tr>`;
   }).join("");
   abrirOverlayDinamico("duimpLoteOverlay", `
@@ -7560,10 +7609,10 @@ function duimpLoteRender(){
       <button onclick="duimpLoteFechar()" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
     </div>
     <div style="padding:16px 24px; max-height:62vh; overflow:auto;">
-      <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px; line-height:1.6;">Revise o valor de cada contêiner (pode editar). Ao aplicar, a Estim. Dólar vira o dólar da DUIMP, a estimativa antiga fica guardada e a Prev. Câmbio / Prev. IMP+Desp. ainda não congeladas são congeladas no valor atual. Marcados: só os que ainda não tinham dólar da DUIMP.</div>
+      <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px; line-height:1.6;">Revise o valor de cada contêiner (pode editar). Ao aplicar, a Estim. Dólar vira o dólar da DUIMP, a estimativa antiga fica guardada e a Prev. Câmbio / Prev. IMP+Desp. ainda não congeladas são congeladas no valor atual. Já marcados: só os que ainda não tinham dólar da DUIMP. A caixinha do cabeçalho marca todos os que têm dólar válido.</div>
       <table style="width:100%; border-collapse:collapse; font-size:13px;">
         <thead><tr style="text-align:left; border-bottom:1px solid var(--border); color:var(--text-muted); font-size:11.5px; text-transform:uppercase;">
-          <th style="padding:6px 8px;"></th><th style="padding:6px 8px;">Contêiner</th><th style="padding:6px 8px; text-align:right;">Estimativa</th><th style="padding:6px 8px; text-align:right;">Lido no PDF</th><th style="padding:6px 8px;">Situação</th><th style="padding:6px 8px;">Aplicar</th>
+          <th style="padding:6px 8px;"><input type="checkbox" id="duimpLoteTodos" title="Marcar todos (só os que têm dólar válido)" onchange="duimpLoteMarcarTodos(this.checked)"></th><th style="padding:6px 8px;">Contêiner</th><th style="padding:6px 8px; text-align:right;">Estimativa</th><th style="padding:6px 8px; text-align:right;">Lido no PDF</th><th style="padding:6px 8px;">Situação</th><th style="padding:6px 8px;">Aplicar</th>
         </tr></thead>
         <tbody>${trs || `<tr><td colspan="6" class="empty-state">Nenhuma DUIMP anexada ainda.</td></tr>`}</tbody>
       </table>
@@ -7574,7 +7623,34 @@ function duimpLoteRender(){
       <button class="btn btn-primary" id="duimpLoteBtn" onclick="duimpLoteAplicar()">✅ Aplicar marcados</button>
     </div>
   `, 980);
+  duimpLoteAtualizarContagem();
 }
+// contagem no botão + estado da caixinha "marcar todos" (marcada / parcial / vazia)
+window.duimpLoteAtualizarContagem = function(){
+  const st = DUIMP_LOTE; if (!st) return;
+  let marc = 0, validos = 0, validosMarc = 0;
+  st.linhas.forEach((l, i) => {
+    const sel = document.getElementById("duimpLoteSel_" + i); if (!sel) return;
+    const val = document.getElementById("duimpLoteVal_" + i);
+    const ok = parseNum(val ? val.value : "") > 0;
+    if (sel.checked) marc++;
+    if (ok){ validos++; if (sel.checked) validosMarc++; }
+  });
+  const btn = document.getElementById("duimpLoteBtn");
+  if (btn && !btn.disabled) btn.textContent = marc ? `✅ Aplicar marcados (${marc})` : "✅ Aplicar marcados";
+  const todos = document.getElementById("duimpLoteTodos");
+  if (todos){ todos.checked = validos > 0 && validosMarc === validos; todos.indeterminate = validosMarc > 0 && validosMarc < validos; }
+};
+// marca todos os contêineres que têm dólar válido no campo "Aplicar" (sem leitura = nunca marca); desmarcar tira todos
+window.duimpLoteMarcarTodos = function(on){
+  const st = DUIMP_LOTE; if (!st) return;
+  st.linhas.forEach((l, i) => {
+    const sel = document.getElementById("duimpLoteSel_" + i); if (!sel) return;
+    const val = document.getElementById("duimpLoteVal_" + i);
+    sel.checked = on ? (parseNum(val ? val.value : "") > 0) : false;
+  });
+  duimpLoteAtualizarContagem();
+};
 window.duimpLoteAplicar = async function(){
   const st = DUIMP_LOTE; if (!st) return;
   if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
@@ -10649,18 +10725,26 @@ function precCambioCalc(itens){
   const motivo = !(duimp > 0) ? "duimp" : (!pago ? "pago" : (!(vmleTotal > 0 && vmldTotal > 0) ? "vmle" : null));
   const fator = (duimp > 0 && pago) ? pago.valor / duimp - 1 : 0;
   const linhas = itens.map(it => {
-    const vmle = motivo === null ? (Number(it.vmld) || 0) * vmleTotal / vmldTotal : null;
+    // VMLE da DUIMP do SKU (rateio de VMLD − frete − capatazia). Se o VMLD foi editado à mão nesta aba, a diferença
+    // (VMLD da DUIMP − VMLD editado) também está em dólar: sai do VMLE (ou entra, se você aumentou) e é convertida junto.
+    const orig = Number(it.vmld) || 0;
+    const base = (it.vmldBase !== undefined && it.vmldBase !== null && Number.isFinite(Number(it.vmldBase))) ? Number(it.vmldBase) : orig;
+    const difEdicao = orig - base;                 // > 0: você tirou · < 0: você somou
+    const editado = Math.abs(difEdicao) > 0.005;
+    const vmleDuimp = motivo === null ? orig * vmleTotal / vmldTotal : null;
+    const vmle = vmleDuimp === null ? null : Math.max(0, vmleDuimp - difEdicao);
     const delta = vmle === null ? null : vmle * fator;
     const qt = Number(it.qtde) || 0;
     const ajusteUn = (delta !== null && qt) ? delta / qt : null;
     return {
-      vmle, delta, ajusteUn,
+      vmle, vmleDuimp, difEdicao, editado, delta, ajusteUn,
       custoCorr: ajusteUn !== null ? it.custoBase + ajusteUn : null,
       perc: (ajusteUn !== null && it.custoBase > 0) ? ajusteUn / it.custoBase : null
     };
   });
   const totalDelta = linhas.reduce((s, l) => s + (l.delta || 0), 0);
-  return { duimp: duimp > 0 ? duimp : null, pago, vmleTotal, frete, cap, motivo, linhas, totalDelta };
+  const vmleEfetivoTotal = linhas.reduce((s, l) => s + (l.vmle || 0), 0);
+  return { duimp: duimp > 0 ? duimp : null, pago, vmleTotal, vmleEfetivoTotal, frete, cap, motivo, linhas, totalDelta };
 }
 function precRender(){
   const el = document.getElementById("precConteudo");
@@ -10752,25 +10836,26 @@ function precRender(){
     };
     secCambio = `
     <div class="fin-section">
-      <div class="fin-section-head"><div class="fin-section-title">💱 Custo corrigido pelo dólar pago</div></div>
+      <div class="fin-section-head"><div class="fin-section-title">💱 Custo de Precificação corrigido pelo dólar pago</div></div>
       <div style="font-size:12.5px; color:var(--text-muted); padding:4px 4px 12px;">${msgs[cx.motivo]}</div>
     </div>`;
   } else {
     const linhasCx = itens.map((it, i) => {
       const l = cx.linhas[i];
       const corP = l.perc === null ? "" : (l.perc > 0.0005 ? "color:#b91c1c;" : (l.perc < -0.0005 ? "color:#166534;" : "color:var(--text-muted);"));
+      const tagEd = l.editado ? `<div style="font-size:10.5px; color:#b45309; font-weight:700;" title="VMLD da DUIMP ${fmtN(it.vmld,2)} → editado ${fmtN(it.vmldBase,2)}. A diferença de ${fmtN(Math.abs(l.difEdicao),2)} também é convertida pelo dólar.">✎ VMLD editado (${l.difEdicao > 0 ? "−" : "+"}${fmtN(Math.abs(l.difEdicao),2)})</div>` : "";
       return resumida ? `
     <tr>
-      <td class="left"><b>${escapeHtml(it.sku||"—")}</b></td>
+      <td class="left"><b>${escapeHtml(it.sku||"—")}</b>${tagEd}</td>
       <td>${fmtN(it.qtde,0)}</td>
       <td class="mono">${fmtN(it.custoBase,2)}</td>
       <td class="mono" style="font-weight:800; color:var(--accent-dark);">${fmtN(l.custoCorr,2)}</td>
       <td class="mono" style="font-weight:700; ${corP}">${l.perc === null ? "—" : sgn(l.perc) + fmtN(l.perc*100,2) + "%"}</td>
     </tr>` : `
     <tr>
-      <td class="left"><b>${escapeHtml(it.sku||"—")}</b></td>
+      <td class="left"><b>${escapeHtml(it.sku||"—")}</b>${tagEd}</td>
       <td>${fmtN(it.qtde,0)}</td>
-      <td class="mono">${fmtN(l.vmle,2)}</td>
+      <td class="mono" title="${l.editado ? "VMLE da DUIMP " + fmtN(l.vmleDuimp,2) + (l.difEdicao > 0 ? " − " : " + ") + fmtN(Math.abs(l.difEdicao),2) + " (VMLD editado)" : "VMLE da DUIMP (VMLD − frete − capatazia, repartidos pelo VMLD)"}">${fmtN(l.vmle,2)}</td>
       <td class="mono">${fmtN(it.custoBase,2)}</td>
       <td class="mono" style="${corP}">${l.ajusteUn === null ? "—" : sgn(l.ajusteUn) + fmtN(l.ajusteUn,2)}</td>
       <td class="mono" style="font-weight:800; color:var(--accent-dark);">${fmtN(l.custoCorr,2)}</td>
@@ -10778,20 +10863,20 @@ function precRender(){
     </tr>`;
     }).join("");
     const theadCx = resumida
-      ? `<tr><th class="left">SKU</th><th>Qtde</th><th>Custo/Unid. DUIMP</th><th>Custo/Unid. corrigido</th><th>Diferença</th></tr>`
-      : `<tr><th class="left">SKU</th><th>Qtde</th><th>VMLE (R$)</th><th>Custo/Unid. DUIMP</th><th>Ajuste cambial/Unid.</th><th>Custo/Unid. corrigido</th><th>Diferença</th></tr>`;
+      ? `<tr><th class="left">SKU</th><th>Qtde</th><th>Custo de Precificação/Unid. (DUIMP)</th><th>Custo de Precificação/Unid. corrigido</th><th>Diferença</th></tr>`
+      : `<tr><th class="left">SKU</th><th>Qtde</th><th>VMLE (R$)</th><th>Custo de Precificação/Unid. (DUIMP)</th><th>Ajuste cambial/Unid.</th><th>Custo de Precificação/Unid. corrigido</th><th>Diferença</th></tr>`;
     const tfootCx = resumida
       ? `<tr><td class="left">TOTAL</td><td class="mono">${fmtN(itens.reduce((a,it)=>a+(Number(it.qtde)||0),0),0)}</td><td colspan="3"></td></tr>`
-      : `<tr><td class="left">TOTAL</td><td class="mono">${fmtN(itens.reduce((a,it)=>a+(Number(it.qtde)||0),0),0)}</td><td class="mono">${fmtN(cx.vmleTotal,2)}</td><td></td><td class="mono">${sgn(cx.totalDelta)}${fmtN(cx.totalDelta,2)}</td><td colspan="2"></td></tr>`;
+      : `<tr><td class="left">TOTAL</td><td class="mono">${fmtN(itens.reduce((a,it)=>a+(Number(it.qtde)||0),0),0)}</td><td class="mono">${fmtN(cx.vmleEfetivoTotal,2)}</td><td></td><td class="mono">${sgn(cx.totalDelta)}${fmtN(cx.totalDelta,2)}</td><td colspan="2"></td></tr>`;
     secCambio = `
     <div class="fin-section">
-      <div class="fin-section-head"><div class="fin-section-title">💱 Custo corrigido pelo dólar pago</div></div>
+      <div class="fin-section-head"><div class="fin-section-title">💱 Custo de Precificação corrigido pelo dólar pago</div></div>
       <div style="display:flex; flex-wrap:wrap; gap:8px; padding:0 4px 10px;">
         <span class="fin-status-chip ok">Dólar DUIMP ${fmtN(cx.duimp,4)}</span>
         <span class="fin-status-chip ok">Dólar pago ${fmtN(cx.pago.valor,4)} (${cx.pago.origem === "manual" ? "digitado" : "automático: Real Câmbio ÷ Valor USD"})</span>
         <span class="fin-status-chip ${cx.totalDelta > 0.5 ? "pend" : "ok"}">Diferença cambial ${sgn(cx.totalDelta)}R$ ${fmtN(cx.totalDelta,2)} (${sgn(cx.totalDelta)}${fmtN(totalGeral ? cx.totalDelta/totalGeral*100 : 0,2)}% do custo total)</span>
       </div>
-      <div style="font-size:11.5px; color:var(--text-faint); padding:0 4px 10px; line-height:1.5;">Só o VMLE muda: VMLE ÷ dólar da DUIMP × dólar pago. Frete (${fmtN(cx.frete,2)}), capatazia (${fmtN(cx.cap,2)}), impostos e despesas ficam como estão. O VMLE de cada SKU é o VMLD menos frete e capatazia, repartidos pelo VMLD. Só consulta — nada aqui altera o Fechamento, o Apoio NF-e nem a Contábil.</div>
+      <div style="font-size:11.5px; color:var(--text-faint); padding:0 4px 10px; line-height:1.5;">Só o VMLE muda: VMLE ÷ dólar da DUIMP × dólar pago. Frete (${fmtN(cx.frete,2)}), capatazia (${fmtN(cx.cap,2)}), impostos e despesas ficam como estão. O VMLE de cada SKU é o VMLD menos frete e capatazia, repartidos pelo VMLD. Nos SKUs com VMLD editado à mão, a diferença para o VMLD da DUIMP também é convertida pelo dólar (tirou = reduz, somou = aumenta). Só consulta — nada aqui altera o Fechamento, o Apoio NF-e nem a Contábil.</div>
       <div class="table-wrap" style="box-shadow:none; border:none;">
         <table class="fin-table">
           <thead>${theadCx}</thead>
