@@ -591,6 +591,12 @@
   span.pc-calc-chip.pc-editavel{ border-bottom:none; }
   span.pc-calc-chip.pc-editavel:hover{ background:var(--accent); color:#fff; }
   span.pc-calc-chip.pc-travado{ background:var(--surface-alt); color:var(--text-muted); cursor:default; }
+  .pc-table input.pc-dolar-pago::placeholder{ color:#0d9488; font-weight:700; font-style:italic; opacity:1; }
+  .pc-table input.pc-dolar-pago.filled{ background:#ecfeff; border-color:#99f6e4; color:#115e59; font-weight:700; }
+  .pc-var{ display:inline-block; font-variant-numeric:tabular-nums; font-size:13.5px; font-weight:700; padding:4px 10px; border-radius:7px; }
+  .pc-var.pos{ background:#fee2e2; color:#b91c1c; }
+  .pc-var.neg{ background:#dcfce7; color:#166534; }
+  .pc-var.zero{ background:var(--surface-alt); color:var(--text-muted); }
   .pc-table input.pc-data-prevista{ color:#1d4ed8; border-color:#93c5fd; background:#eff6ff; font-weight:700; }
 
 
@@ -985,10 +991,11 @@
         <table class="pc-table">
           <thead><tr>
             <th>Container</th><th>Status</th><th>Status Valor</th><th class="num">Valor USD</th><th>Data de Chegada ou Previsão</th>
-            <th class="num">Estim. Dólar</th><th class="num">% Prev. IMP+Desp.</th><th class="num">Prev. IMP+Desp. (R$)</th><th class="num">Real IMP+Desp. (R$)</th>
+            <th class="num" title="Dólar do contêiner. Quando vem da DUIMP, fica travado.">Dólar</th><th class="num">% Prev. IMP+Desp.</th><th class="num">Prev. IMP+Desp. (R$)</th><th class="num">Real IMP+Desp. (R$)</th>
             <th class="num">Prev. Câmbio (R$)</th><th class="num">Data Câmbio</th><th class="num">Real Câmbio (R$)</th>
+            <th class="num" title="Dólar efetivamente pago. Automático = Real Câmbio ÷ Valor USD; se preencher aqui, vale o que você digitar.">Dólar Pago</th><th class="num" title="(Dólar pago − Dólar da DUIMP) × Valor USD. Positivo = pagou mais caro que o dólar da DUIMP.">Var. Cambial (R$)</th>
           </tr></thead>
-          <tbody id="pcTbody"><tr><td colspan="12" class="empty-state">Carregando…</td></tr></tbody>
+          <tbody id="pcTbody"><tr><td colspan="14" class="empty-state">Carregando…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -2824,7 +2831,7 @@ let PC_FECHAMENTOS = {};
 
 async function loadPrevisaoCustos(){
   const tbody = document.getElementById("pcTbody");
-  if (tbody) tbody.innerHTML = `<tr><td colspan="12" class="empty-state">Carregando…</td></tr>`;
+  if (tbody) tbody.innerHTML = `<tr><td colspan="14" class="empty-state">Carregando…</td></tr>`;
   await garantirConfig(); // capatazia prevista vem de Configurações
   const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox");
   if (error){ toast("Erro ao carregar previsão de custos.", "error"); return; }
@@ -2909,6 +2916,22 @@ function impDespPrevInfo(c, cambio){
 }
 function pcPrevImpInfo(c){ return impDespPrevInfo(c, pcPrevisaoCambio(c)); }
 function pcPrevisaoImpDespesas(c){ return pcPrevImpInfo(c).valor; }
+/* Dólar pago por contêiner — automático (Real Câmbio ÷ Valor USD) ou manual (coluna dolar_pago, vale o que o usuário digitar).
+   Variação cambial = (dólar pago − dólar da DUIMP) × Valor USD. Só leitura/cálculo: não altera previsões nem Painel. */
+function cambioPagoInfo(c){
+  const man = Number(c && c.dolar_pago);
+  if (c && c.dolar_pago !== null && c.dolar_pago !== undefined && c.dolar_pago !== "" && man > 0) return { valor: man, origem: "manual" };
+  const rc = Number(c && c.real_cambio), vc = Number(c && c.valor_container);
+  if (c && c.real_cambio !== null && c.real_cambio !== undefined && c.real_cambio !== "" && rc > 0 && vc > 0) return { valor: rc / vc, origem: "auto" };
+  return null;
+}
+function cambioVariacaoInfo(c){
+  const pago = cambioPagoInfo(c);
+  const duimp = Number(c && c.dolar_duimp);
+  const usd = Number(c && c.valor_container);
+  if (!pago || !(duimp > 0) || !(usd > 0)) return null;
+  return { pago: pago.valor, origem: pago.origem, duimp, dif: pago.valor - duimp, valorBRL: (pago.valor - duimp) * usd, perc: pago.valor / duimp - 1 };
+}
 function renderPrevisaoCustos(){
   const tbody = document.getElementById("pcTbody");
   const kpisEl = document.getElementById("prevCustosKpis");
@@ -2924,7 +2947,7 @@ function renderPrevisaoCustos(){
   const fmtDolar = v => (v === null || v === undefined || v === "") ? "" : fmtN(v, Math.min(4, Math.max(2, (String(Number(v)).split(".")[1] || "").length)));
 
   if (!lista.length){
-    tbody.innerHTML = `<tr><td colspan="12" class="empty-state">${PC_CONTAINERS.length ? "Nenhum contêiner com esse filtro." : "Nenhum contêiner LOGBOX cadastrado ainda."}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="14" class="empty-state">${PC_CONTAINERS.length ? "Nenhum contêiner com esse filtro." : "Nenhum contêiner LOGBOX cadastrado ainda."}</td></tr>`;
   } else {
     tbody.innerHTML = lista.map(c => {
       const cambio = pcPrevisaoCambio(c);
@@ -2954,7 +2977,9 @@ function renderPrevisaoCustos(){
           ? `US$ ${c.valor_container !== null && c.valor_container !== undefined ? fmtN(c.valor_container, 2) : "—"}`
           : `<span class="pc-editavel" title="Clique para editar" onclick="pcEditarCampo('${c.id}','valor_container',${c.valor_container === null || c.valor_container === undefined ? "null" : c.valor_container})">US$ ${c.valor_container !== null && c.valor_container !== undefined ? fmtN(c.valor_container, 2) : "—"}</span>`}</td>
         <td>${dataChegadaHtml}</td>
-        <td class="num"><input type="text" inputmode="decimal" class="mono-field pc-input" style="width:78px;" value="${fmtDolar(c.estimativa_dolar)}" title="${duimpVazio(c.estimativa_dolar_original) ? "" : "Dólar da DUIMP. Estimativa original: " + fmtN(c.estimativa_dolar_original, 2)}" onchange="pcSalvarCampo('${c.id}','estimativa_dolar', this.value)"></td>
+        <td class="num">${!duimpVazio(c.dolar_duimp)
+          ? `<span class="pc-calc-chip pc-travado" title="${escapeHtml("Travado — dólar lido da DUIMP." + (duimpVazio(c.estimativa_dolar_original) ? "" : " Estimativa original: " + fmtN(c.estimativa_dolar_original, 2) + ".") + " Para corrigir, use o botão 💲 Dólar no pop-up Documentos do contêiner.")}">${fmtDolar(duimpVazio(c.estimativa_dolar) ? c.dolar_duimp : c.estimativa_dolar)}</span>`
+          : `<input type="text" inputmode="decimal" class="mono-field pc-input" style="width:78px;" value="${fmtDolar(c.estimativa_dolar)}" title="Estimativa — vira o dólar da DUIMP (e trava) quando a DUIMP for lida" onchange="pcSalvarCampo('${c.id}','estimativa_dolar', this.value)">`}</td>
         <td class="num"><div class="pc-perc-wrap"><input type="text" inputmode="decimal" class="mono-field pc-input" style="width:44px;" value="${c.perc_imp_despesas ?? ""}" onchange="pcSalvarCampo('${c.id}','perc_imp_despesas', this.value)"><span class="pc-perc-sign">%</span></div></td>
         <td class="num" id="pcCell_prev_imp_despesas_manual_${c.id}">${impDesp !== null
           ? `<span class="pc-calc-chip pc-editavel" title="${escapeHtml(impTitulo)}" onclick="pcEditarCampo('${c.id}','prev_imp_despesas_manual',${impDesp})">${fmtN(impDesp, 2)}</span>${impInfo.manual ? `<span class="pc-manual-tag">✎ manual</span>` : ""}${impInfo.semFrete ? `<span class="pc-semfrete-tag" title="${c.valor_frete_usd > 0 ? "Falta a cotação (Estim. Dólar) para converter o frete" : "Preencha o frete no card do contêiner"}">⚠ SEM FRETE</span>` : ""}`
@@ -2971,6 +2996,21 @@ function renderPrevisaoCustos(){
           ? `<span class="pc-calc-chip pc-travado" title="Travado — vem da data de fechamento lançada no Comprovante de câmbio">${fmtDate(String(dataCambioInfo.data).slice(0,10))}</span>`
           : `<input type="date" class="mono-field pc-input pc-data-prevista" value="${dataCambioInfo.data ? String(dataCambioInfo.data).slice(0,10) : ""}" onchange="pcSalvarDataCambio('${c.id}', this.value)">`}</td>
         <td class="num"><input type="text" inputmode="decimal" class="mono-field pc-input real-field${temReal2 ? " filled" : ""}" style="width:100px;" placeholder="NÃO PAGO" value="${fmtEdit(c.real_cambio)}" onchange="pcSalvarCampo('${c.id}','real_cambio', this.value)"></td>
+        <td class="num">${(() => {
+          const pg = cambioPagoInfo(c);
+          const man = pg && pg.origem === "manual";
+          const ph = pg && pg.origem === "auto" ? fmtN(pg.valor, 4) : "—";
+          const tt = man ? "Dólar pago digitado por você. Apague para voltar ao automático (Real Câmbio ÷ Valor USD)."
+            : (pg ? "Automático: Real Câmbio ÷ Valor USD. Digite para usar outro valor (ex.: dólar médio das parcelas)." : "Sem Real Câmbio lançado. Digite o dólar que você pagou.");
+          return `<input type="text" inputmode="decimal" class="mono-field pc-input pc-dolar-pago${man ? " filled" : ""}" style="width:84px;" placeholder="${ph}" value="${man ? fmtDolar(c.dolar_pago) : ""}" title="${tt}" onchange="pcSalvarCampo('${c.id}','dolar_pago', this.value)">`;
+        })()}</td>
+        <td class="num">${(() => {
+          const v = cambioVariacaoInfo(c);
+          if (!v) return `<span style="color:var(--text-faint);" title="${duimpVazio(c.dolar_duimp) ? "Falta o dólar da DUIMP" : "Falta o dólar pago"}">—</span>`;
+          const cls = Math.abs(v.valorBRL) < 0.5 ? "zero" : (v.valorBRL > 0 ? "pos" : "neg");
+          const txt = (v.valorBRL > 0.5 ? "+" : "") + fmtN(v.valorBRL, 0);
+          return `<span class="pc-var ${cls}" title="${escapeHtml("Dólar pago " + fmtN(v.pago, 4) + " − DUIMP " + fmtN(v.duimp, 4) + " = " + fmtN(v.dif, 4) + " por dólar (" + (v.perc >= 0 ? "+" : "") + fmtN(v.perc * 100, 2) + "%) × US$ " + fmtN(c.valor_container, 2))}">${txt}</span>`;
+        })()}</td>
       </tr>`;
     }).join("");
   }
@@ -3028,11 +3068,29 @@ function renderPrevisaoCustos(){
         <div class="pc-kpi-value" style="font-size:19px;">${proximo ? escapeHtml(proximo.nome) : "—"}</div>
         <div class="pc-kpi-sub">${proximo ? "chegou em " + fmtDate(String(proximo.chegou_em).slice(0, 10)) : "nenhum pendente"}</div>
       </div>
+      ${(() => {
+        const vars = PC_CONTAINERS.map(cambioVariacaoInfo).filter(Boolean);
+        const tot = vars.reduce((s, v) => s + v.valorBRL, 0);
+        return `<div class="pc-kpi" style="--pc-color:${tot > 0.5 ? "#dc2626" : "#16a34a"};" title="Soma de (dólar pago − dólar da DUIMP) × Valor USD dos contêineres que têm os dois dólares">
+          <div class="pc-kpi-label">💱 Variação Cambial (pago × DUIMP)</div>
+          <div class="pc-kpi-value">${vars.length ? (tot > 0.5 ? "+" : "") + "R$ " + fmtN(tot, 0) : "—"}</div>
+          <div class="pc-kpi-sub">${vars.length ? vars.length + " contêiner(es) com dólar pago" : "informe o Dólar Pago na tabela"}</div>
+        </div>`;
+      })()}
     `;
   }
 }
 window.pcSalvarCampo = async function(containerId, campo, valorStr){
   const valor = parseNum(valorStr);
+  const cAtual = PC_CONTAINERS.find(x => String(x.id) === String(containerId));
+  // dólar lido da DUIMP é travado: só muda pelo botão "💲 Dólar" do pop-up Documentos
+  if (campo === "estimativa_dolar" && cAtual && !duimpVazio(cAtual.dolar_duimp)){
+    toast("Dólar travado — veio da DUIMP. Corrija pelo botão 💲 Dólar no pop-up Documentos.", "error");
+    renderPrevisaoCustos(); return;
+  }
+  if (campo === "dolar_pago" && valor !== null && !(valor > 0)){
+    toast("Dólar pago inválido.", "error"); renderPrevisaoCustos(); return;
+  }
   const { error } = await db.from("imp_containers").update({ [campo]: valor }).eq("id", containerId);
   if (error){ toast("Erro ao salvar.", "error"); return; }
   const c = PC_CONTAINERS.find(x => String(x.id) === String(containerId));
@@ -10575,6 +10633,35 @@ function precComputar(){
     return { ...it, share, vmldBase, vmldOverride, localCharge, agente, sda, atualComex, transporteBrasil, armazenagem, diretos, tributaveis, valorTotal, custoBase, valorTotalContabil, custoContabil };
   });
 }
+/* Custo corrigido pelo dólar pago — SÓ cálculo e exibição, nada é gravado.
+   VMLE do SKU = VMLD do SKU × (VMLE total ÷ VMLD total), com VMLE total = VMLD − frete − capatazia (valores do Fechamento,
+   senão do Apoio NF-e). Ajuste = VMLE ÷ dólar DUIMP × dólar pago − VMLE. Frete, capatazia, impostos e despesas ficam
+   exatamente como estão; o custo corrigido é o Custo/Unid. atual + ajuste ÷ qtde. */
+function precCambioCalc(itens){
+  const c = PREC_CONTAINER;
+  const duimp = Number(c && c.dolar_duimp);
+  const pago = cambioPagoInfo(c);
+  const num = (a, b) => (a !== null && a !== undefined && a !== "") ? Number(a) : (Number(b) || 0);
+  const frete = num(PREC_FECH && PREC_FECH.frete, PREC_APOIO && PREC_APOIO.frete_total);
+  const cap = num(PREC_FECH && PREC_FECH.capatazia, PREC_APOIO && PREC_APOIO.capatazia_total);
+  const vmldTotal = itens.reduce((s, it) => s + (Number(it.vmld) || 0), 0);
+  const vmleTotal = vmldTotal - frete - cap;
+  const motivo = !(duimp > 0) ? "duimp" : (!pago ? "pago" : (!(vmleTotal > 0 && vmldTotal > 0) ? "vmle" : null));
+  const fator = (duimp > 0 && pago) ? pago.valor / duimp - 1 : 0;
+  const linhas = itens.map(it => {
+    const vmle = motivo === null ? (Number(it.vmld) || 0) * vmleTotal / vmldTotal : null;
+    const delta = vmle === null ? null : vmle * fator;
+    const qt = Number(it.qtde) || 0;
+    const ajusteUn = (delta !== null && qt) ? delta / qt : null;
+    return {
+      vmle, delta, ajusteUn,
+      custoCorr: ajusteUn !== null ? it.custoBase + ajusteUn : null,
+      perc: (ajusteUn !== null && it.custoBase > 0) ? ajusteUn / it.custoBase : null
+    };
+  });
+  const totalDelta = linhas.reduce((s, l) => s + (l.delta || 0), 0);
+  return { duimp: duimp > 0 ? duimp : null, pago, vmleTotal, frete, cap, motivo, linhas, totalDelta };
+}
 function precRender(){
   const el = document.getElementById("precConteudo");
   if (!el) return;
@@ -10654,11 +10741,73 @@ function precRender(){
     ? `<tr><td class="left">TOTAL</td><td class="mono">${fmtN(itens.reduce((s,it)=>s+(Number(it.qtde)||0),0),0)}</td><td></td></tr>`
     : `<tr><td class="left">TOTAL</td><td colspan="4"></td><td></td><td class="mono">${fmtN(totalContabil,2)}</td><td colspan="2"></td></tr>`;
 
+  const cx = precCambioCalc(itens);
+  const sgn = v => (v > 0.005 ? "+" : "");
+  let secCambio = "";
+  if (cx.motivo){
+    const msgs = {
+      duimp: "Falta o dólar da DUIMP deste contêiner — leia a DUIMP (botão 💲 Dólar no pop-up Documentos, ou 💲 Puxar dólar das DUIMPs na Previsão de Custos).",
+      pago: "Falta o dólar pago — preencha a coluna <b>Dólar Pago</b> na Previsão de Custos (ou lance o Real Câmbio, que calcula sozinho).",
+      vmle: "Não consegui separar o VMLE (VMLD − frete − capatazia ficou zero ou negativo) — confira o Fechamento Container."
+    };
+    secCambio = `
+    <div class="fin-section">
+      <div class="fin-section-head"><div class="fin-section-title">💱 Custo corrigido pelo dólar pago</div></div>
+      <div style="font-size:12.5px; color:var(--text-muted); padding:4px 4px 12px;">${msgs[cx.motivo]}</div>
+    </div>`;
+  } else {
+    const linhasCx = itens.map((it, i) => {
+      const l = cx.linhas[i];
+      const corP = l.perc === null ? "" : (l.perc > 0.0005 ? "color:#b91c1c;" : (l.perc < -0.0005 ? "color:#166534;" : "color:var(--text-muted);"));
+      return resumida ? `
+    <tr>
+      <td class="left"><b>${escapeHtml(it.sku||"—")}</b></td>
+      <td>${fmtN(it.qtde,0)}</td>
+      <td class="mono">${fmtN(it.custoBase,2)}</td>
+      <td class="mono" style="font-weight:800; color:var(--accent-dark);">${fmtN(l.custoCorr,2)}</td>
+      <td class="mono" style="font-weight:700; ${corP}">${l.perc === null ? "—" : sgn(l.perc) + fmtN(l.perc*100,2) + "%"}</td>
+    </tr>` : `
+    <tr>
+      <td class="left"><b>${escapeHtml(it.sku||"—")}</b></td>
+      <td>${fmtN(it.qtde,0)}</td>
+      <td class="mono">${fmtN(l.vmle,2)}</td>
+      <td class="mono">${fmtN(it.custoBase,2)}</td>
+      <td class="mono" style="${corP}">${l.ajusteUn === null ? "—" : sgn(l.ajusteUn) + fmtN(l.ajusteUn,2)}</td>
+      <td class="mono" style="font-weight:800; color:var(--accent-dark);">${fmtN(l.custoCorr,2)}</td>
+      <td class="mono" style="font-weight:700; ${corP}">${l.perc === null ? "—" : sgn(l.perc) + fmtN(l.perc*100,2) + "%"}</td>
+    </tr>`;
+    }).join("");
+    const theadCx = resumida
+      ? `<tr><th class="left">SKU</th><th>Qtde</th><th>Custo/Unid. DUIMP</th><th>Custo/Unid. corrigido</th><th>Diferença</th></tr>`
+      : `<tr><th class="left">SKU</th><th>Qtde</th><th>VMLE (R$)</th><th>Custo/Unid. DUIMP</th><th>Ajuste cambial/Unid.</th><th>Custo/Unid. corrigido</th><th>Diferença</th></tr>`;
+    const tfootCx = resumida
+      ? `<tr><td class="left">TOTAL</td><td class="mono">${fmtN(itens.reduce((a,it)=>a+(Number(it.qtde)||0),0),0)}</td><td colspan="3"></td></tr>`
+      : `<tr><td class="left">TOTAL</td><td class="mono">${fmtN(itens.reduce((a,it)=>a+(Number(it.qtde)||0),0),0)}</td><td class="mono">${fmtN(cx.vmleTotal,2)}</td><td></td><td class="mono">${sgn(cx.totalDelta)}${fmtN(cx.totalDelta,2)}</td><td colspan="2"></td></tr>`;
+    secCambio = `
+    <div class="fin-section">
+      <div class="fin-section-head"><div class="fin-section-title">💱 Custo corrigido pelo dólar pago</div></div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; padding:0 4px 10px;">
+        <span class="fin-status-chip ok">Dólar DUIMP ${fmtN(cx.duimp,4)}</span>
+        <span class="fin-status-chip ok">Dólar pago ${fmtN(cx.pago.valor,4)} (${cx.pago.origem === "manual" ? "digitado" : "automático: Real Câmbio ÷ Valor USD"})</span>
+        <span class="fin-status-chip ${cx.totalDelta > 0.5 ? "pend" : "ok"}">Diferença cambial ${sgn(cx.totalDelta)}R$ ${fmtN(cx.totalDelta,2)} (${sgn(cx.totalDelta)}${fmtN(totalGeral ? cx.totalDelta/totalGeral*100 : 0,2)}% do custo total)</span>
+      </div>
+      <div style="font-size:11.5px; color:var(--text-faint); padding:0 4px 10px; line-height:1.5;">Só o VMLE muda: VMLE ÷ dólar da DUIMP × dólar pago. Frete (${fmtN(cx.frete,2)}), capatazia (${fmtN(cx.cap,2)}), impostos e despesas ficam como estão. O VMLE de cada SKU é o VMLD menos frete e capatazia, repartidos pelo VMLD. Só consulta — nada aqui altera o Fechamento, o Apoio NF-e nem a Contábil.</div>
+      <div class="table-wrap" style="box-shadow:none; border:none;">
+        <table class="fin-table">
+          <thead>${theadCx}</thead>
+          <tbody>${linhasCx || `<tr><td colspan="${resumida ? 5 : 7}" class="empty-state">Nenhum item.</td></tr>`}</tbody>
+          <tfoot>${tfootCx}</tfoot>
+        </table>
+      </div>
+    </div>`;
+  }
+
   el.innerHTML = `
     <div class="fin-kpis">
       <div class="fin-kpi" style="--fin-color:#2563eb;"><div class="fin-kpi-label">SKUs</div><div class="fin-kpi-value">${itens.length}</div></div>
       <div class="fin-kpi" style="--fin-color:#16a34a;"><div class="fin-kpi-label">Custo Total (Base de Dados)</div><div class="fin-kpi-value">${fmtN(totalGeral,0)}</div><div class="fin-kpi-sub">${bateGeral ? "✅ bate com o Fechamento" : "⚠ confira o Fechamento"}</div></div>
       <div class="fin-kpi" style="--fin-color:#7c3aed;"><div class="fin-kpi-label">Custo Total (Contábil)</div><div class="fin-kpi-value">${fmtN(totalContabil,0)}</div><div class="fin-kpi-sub">${bateContabil ? "✅ bate com a CMV Contábil" : "⚠ confira o Fechamento"}</div></div>
+      ${cx.motivo ? "" : `<div class="fin-kpi" style="--fin-color:${cx.totalDelta > 0.5 ? "#dc2626" : "#16a34a"};"><div class="fin-kpi-label">Diferença cambial (dólar pago)</div><div class="fin-kpi-value">${sgn(cx.totalDelta)}${fmtN(cx.totalDelta,0)}</div><div class="fin-kpi-sub">${sgn(cx.totalDelta)}${fmtN(totalGeral ? cx.totalDelta/totalGeral*100 : 0,2)}% sobre o custo total</div></div>`}
     </div>
 
     <div style="display:flex; justify-content:flex-end; gap:6px; margin:0 4px 10px;">
@@ -10677,6 +10826,8 @@ function precRender(){
         </table>
       </div>
     </div>
+
+    ${secCambio}
 
     <div class="fin-section">
       <div class="fin-section-head"><div class="fin-section-title">📗 Contábil (CMV)</div></div>
