@@ -886,6 +886,7 @@
   <div class="nav-group">
     <div class="nav-group-label">Planejamento</div>
     <div class="nav-item built" data-view="v-config" onclick="irPara('v-config', true, 'Configurações')"><span class="label">Configurações</span><span class="soon-dot"></span></div>
+    <div class="nav-item built" data-view="v-regras-fiscais" onclick="irPara('v-regras-fiscais', true, 'Regras Fiscais 2027')"><span class="label">Regras Fiscais 2027</span><span class="soon-dot"></span></div>
     <div class="nav-item built" data-view="v-ncm" onclick="irPara('v-ncm', true, 'Base NCM')"><span class="label">Base NCM</span><span class="soon-dot"></span></div>
     <div class="nav-item built" data-view="v-precificacoes" onclick="irPara('v-precificacoes', true, 'Precificações')"><span class="label">Precificações</span><span class="soon-dot"></span></div>
     <div class="nav-item built" data-view="v-pedidos" onclick="irPara('v-pedidos', true, 'Pedidos')"><span class="label">Pedidos</span><span class="soon-dot"></span></div>
@@ -1121,20 +1122,61 @@
       </div>
     </div>
 
+    <!-- ============ REGRAS FISCAIS 2027 (prévia) ============ -->
+    <div class="view" id="view-v-regras-fiscais">
+      <div class="table-wrap" style="padding:22px; overflow:visible;">
+        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:16px;">Prévia da reforma tributária. Estes valores são lidos <b>somente</b> pela Base NCM e pelas Precificações (lotes). Nenhuma outra aba usa esta tela. Para mudar de ano, digite os novos valores por cima.</div>
+        <fieldset style="margin:0;">
+          <legend>Alíquotas padrão — CBS e IBS</legend>
+          <div class="field-grid cols-3">
+            <div class="field"><label>CBS %</label><input type="text" inputmode="decimal" id="rf_cbs" class="mono-field" oninput="rfTotalMostra()"></div>
+            <div class="field"><label>IBS UF %</label><input type="text" inputmode="decimal" id="rf_ibs_uf" class="mono-field" oninput="rfTotalMostra()"></div>
+            <div class="field"><label>IBS MUN %</label><input type="text" inputmode="decimal" id="rf_ibs_mun" class="mono-field" oninput="rfTotalMostra()"></div>
+          </div>
+          <div id="rf_total" style="font-size:12px; color:var(--text-faint); margin-top:8px;"></div>
+        </fieldset>
+        <fieldset style="margin:18px 0 0;">
+          <legend>Redução sobre CBS e IBS (%)</legend>
+          <div class="field-grid cols-3">
+            <div class="field"><label>Não</label><input type="text" id="rf_red_nao" class="mono-field" value="0" readonly></div>
+            <div class="field"><label>60%</label><input type="text" inputmode="decimal" id="rf_red_60" class="mono-field"></div>
+            <div class="field"><label>Isento</label><input type="text" inputmode="decimal" id="rf_red_isento" class="mono-field"></div>
+          </div>
+          <div style="font-size:12px; color:var(--text-faint); margin-top:8px;">A redução só vale para CBS e IBS (ICMS e IPI não sofrem redução). O CBS e o IBS de cada produto = alíquota padrão × (1 − redução).</div>
+        </fieldset>
+        <fieldset style="margin:18px 0 0;">
+          <legend>Créditos por marketplace</legend>
+          <div style="font-size:12px; color:var(--text-faint); margin-bottom:8px;">Frete: dois créditos sobre o mesmo valor (CBS/IBS via NFS-e, com ISS por dentro, e ICMS via CT-e); o PV mínimo vale para os dois. Tarifa e Ads: CBS/IBS pela alíquota padrão (sem redução), ISS não gera crédito.</div>
+          <div style="overflow:auto;" id="rf_creditos"></div>
+        </fieldset>
+        <fieldset style="margin:18px 0 0;">
+          <legend>ICMS de saída (pelo ICMS do NCM)</legend>
+          <div style="font-size:12px; color:var(--text-faint); margin-bottom:8px;">O ICMS de saída da venda é buscado por aqui, usando o ICMS % do NCM do produto. Se o ICMS do NCM não estiver na lista, vale 18,5%.</div>
+          <div id="rf_icms"></div>
+          <button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="rfIcmsAdd()">+ Linha</button>
+        </fieldset>
+        <div style="font-size:12px; color:var(--text-faint); margin-top:18px;">Fixos no sistema (não mudam por aqui): tabela de frete % por cenário e categoria, margem de 5% embutida no VMLE, AFRMM 8% e despesas de importação 10%.</div>
+        <div id="rf_info" style="font-size:12px; color:var(--text-faint); margin-top:6px;"></div>
+        <div style="display:flex; justify-content:flex-end; margin-top:14px;">
+          <button class="btn btn-primary" onclick="rfSalvar()">💾 Salvar Regras Fiscais</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ============ BANCO DE DADOS NCM ============ -->
     <div class="view" id="view-v-ncm">
       <div class="toolbar">
         <div class="search-box">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="text" id="ncmSearchInput" placeholder="Buscar por NCM ou descrição..." oninput="renderNCMs()">
+          <input type="text" id="ncmSearchInput" placeholder="Buscar por NCM ou nome..." oninput="renderNCMs()">
         </div>
         <div class="spacer"></div>
         <button class="btn btn-primary" onclick="abrirNovoNCM()">+ Novo NCM</button>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>NCM</th><th>Descrição</th><th class="num">II %</th><th class="num">IPI %</th><th class="num">COFINS %</th><th class="num">ICMS %</th><th class="num" title="Só gera um alerta na Emitir P. List + Invoice — não altera valores">Parâmetro (US$/kg)</th><th></th></tr></thead>
-          <tbody id="ncmTbody"><tr><td colspan="8" class="empty-state">Carregando…</td></tr></tbody>
+          <thead><tr><th>NCM</th><th>Nome</th><th class="num">II %</th><th class="num">IPI %</th><th>Redução</th><th class="num">CBS %</th><th class="num">IBS %</th><th class="num">ICMS %</th><th class="num" title="Só gera um alerta na Emitir P. List + Invoice — não altera valores">Parâmetro (US$/kg)</th><th></th></tr></thead>
+          <tbody id="ncmTbody"><tr><td colspan="10" class="empty-state">Carregando…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1156,7 +1198,10 @@
       <div id="precif-editor" style="display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
           <button class="btn btn-ghost btn-sm" onclick="fecharEditorLote()">← Voltar pra lista de lotes</button>
-          <button class="btn btn-ghost btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="confirmarExcluirLoteAtual()">🗑 Excluir Lote</button>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-ghost btn-sm" title="Recalcula o CMV e as margens de todos os produtos do lote com o cenário, o câmbio e as Regras Fiscais atuais" onclick="loteCenarioMudou()">🔄 Recalcular</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="confirmarExcluirLoteAtual()">🗑 Excluir Lote</button>
+          </div>
         </div>
         <div class="lote-editor-head">
           <div class="field-grid cols-4">
@@ -1514,10 +1559,12 @@
     <div class="modal-body">
       <div class="field-grid">
         <div class="field"><label>NCM *</label><input type="text" id="ncm_codigo" class="mono-field" placeholder="0000.00.00" maxlength="10" oninput="this.value=maskNcm(this.value)"><div class="field-error" id="err_ncm_codigo"></div></div>
-        <div class="field"><label>Descrição</label><input type="text" id="ncm_descricao"></div>
+        <div class="field"><label>Nome</label><input type="text" id="ncm_descricao"></div>
         <div class="field"><label>II %</label><input type="text" inputmode="decimal" id="ncm_ii" class="mono-field"></div>
         <div class="field"><label>IPI %</label><input type="text" inputmode="decimal" id="ncm_ipi" class="mono-field"></div>
-        <div class="field"><label>COFINS %</label><input type="text" inputmode="decimal" id="ncm_cofins" class="mono-field" value="9.65"></div>
+        <div class="field"><label>Redução CBS/IBS</label><select id="ncm_reducao" onchange="ncmAtualizaAliq()"><option value="Não">Não</option><option value="60%">60%</option><option value="Isento">Isento</option></select></div>
+        <div class="field"><label>CBS %</label><input type="text" id="ncm_cbs" class="mono-field" readonly></div>
+        <div class="field"><label>IBS %</label><input type="text" id="ncm_ibs" class="mono-field" readonly></div>
         <div class="field"><label>ICMS %</label><input type="text" inputmode="decimal" id="ncm_icms" class="mono-field" value="18"></div>
         <div class="field"><label title="Piso de US$ por kg líquido. Na Emitir P. List + Invoice, o Hub só AVISA se Valor Total USD ÷ Peso Líquido Total do produto ficar abaixo deste valor — não altera nenhum valor dos documentos. O Parâmetro do próprio produto (Banco de Dados), quando existir, vale no lugar deste.">Parâmetro (US$/kg)</label><input type="text" inputmode="decimal" id="ncm_parametro" class="mono-field" placeholder="opcional"></div>
       </div>
@@ -1559,8 +1606,10 @@
           <div class="field"><label>Preço RMB</label><input type="text" inputmode="decimal" id="pl_rmb" class="mono-field" oninput="recalcularPreviewProdLote()"></div>
           <div class="field"><label>II %</label><input type="text" inputmode="decimal" id="pl_ii_p" class="mono-field" oninput="recalcularPreviewProdLote()"></div>
           <div class="field"><label>IPI %</label><input type="text" inputmode="decimal" id="pl_ipi_p" class="mono-field" oninput="recalcularPreviewProdLote()"></div>
-          <div class="field"><label>COFINS %</label><input type="text" inputmode="decimal" id="pl_cofins_p" class="mono-field" value="9.65" oninput="recalcularPreviewProdLote()"></div>
+          <div class="field"><label>Redução CBS/IBS</label><select id="pl_reducao" onchange="recalcularPreviewProdLote()"><option value="Não">Não</option><option value="60%">60%</option><option value="Isento">Isento</option></select></div>
           <div class="field"><label>ICMS %</label><input type="text" inputmode="decimal" id="pl_icms_p" class="mono-field" value="18" oninput="recalcularPreviewProdLote()"></div>
+          <div class="field"><label>CBS %</label><input type="text" id="pl_cbs_p" class="mono-field" readonly></div>
+          <div class="field"><label>IBS %</label><input type="text" id="pl_ibs_p" class="mono-field" readonly></div>
         </div>
         <div class="calc-box"><span class="calc-label">CMV calculado</span><span class="calc-value" id="cmvPreview">R$ —</span></div>
         <button type="button" class="btn btn-ghost" style="margin-top:10px;" onclick="plMostrarCalculo()">🧮 Ver cálculo linha por linha</button>
@@ -2144,33 +2193,89 @@ const MG_FRETE_TABLE = {
   ]
 };
 
-function calcCMV(rmb, categ, cenario, cotRmb, cotUsd, ii_p, ipi_p, cofins_p, icms_p){
+/* ======================= REFORMA TRIBUTÁRIA 2027 (prévia) — Regras Fiscais =======================
+   Valores editados na aba "Regras Fiscais 2027" (tabela imp_regras_fiscais). Só a Base NCM e as
+   Precificações (lotes) leem daqui. Os valores abaixo são o reserva: iguais aos de partida do banco. */
+const RF_CRED_PADRAO = { credita_frete:true, pv_minimo:0, iss_pct:2, icms_frete_pct:12, credita_tarifa:true, credita_ads:true };
+const RF_PADRAO = {
+  cbs: 10.4, ibs_uf: 0.05, ibs_mun: 0.05,
+  reducoes: { "Não":0, "60%":60, "Isento":100 },
+  creditos: { ml:{...RF_CRED_PADRAO, pv_minimo:79.9}, sp:{...RF_CRED_PADRAO}, az:{...RF_CRED_PADRAO}, tkt:{...RF_CRED_PADRAO}, mg:{...RF_CRED_PADRAO} },
+  icms_saida: [ {icms_ncm:18, saida:18.5}, {icms_ncm:12, saida:15.5} ],
+};
+let RF = JSON.parse(JSON.stringify(RF_PADRAO));
+let _rfPromise = null;
+function rfNum(v, d){ const n = parseFloat(v); return isNaN(n) ? d : n; }
+function rfGarantir(){ if (!_rfPromise) _rfPromise = rfCarregar(); return _rfPromise; }
+async function rfCarregar(){
+  try {
+    const { data, error } = await db.from("imp_regras_fiscais").select("*").limit(1).maybeSingle();
+    if (error || !data){ _rfPromise = null; return; }
+    const cred = {};
+    ['ml','sp','az','tkt','mg'].forEach(mk => { cred[mk] = Object.assign({}, RF_PADRAO.creditos[mk], (data.creditos||{})[mk]||{}); });
+    RF = {
+      cbs: rfNum(data.cbs, RF_PADRAO.cbs), ibs_uf: rfNum(data.ibs_uf, RF_PADRAO.ibs_uf), ibs_mun: rfNum(data.ibs_mun, RF_PADRAO.ibs_mun),
+      reducoes: Object.assign({}, RF_PADRAO.reducoes, data.reducoes||{}),
+      creditos: cred,
+      icms_saida: (Array.isArray(data.icms_saida) && data.icms_saida.length) ? data.icms_saida : JSON.parse(JSON.stringify(RF_PADRAO.icms_saida)),
+      atualizado_em: data.atualizado_em, atualizado_por: data.atualizado_por,
+    };
+  } catch(e){ _rfPromise = null; }
+}
+// % de CBS e IBS do produto, já com a redução escolhida (ICMS e IPI não sofrem redução)
+function rfAliqProduto(reducao){
+  const pct = Math.min(100, Math.max(0, rfNum(RF.reducoes[reducao || "Não"], 0)));
+  const f = 1 - pct/100;
+  const cbs = RF.cbs * f, ibs = (RF.ibs_uf + RF.ibs_mun) * f;
+  return { cbs, ibs, tot: cbs + ibs };
+}
+function rfAliqPadraoTot(){ return (RF.cbs + RF.ibs_uf + RF.ibs_mun) / 100; }
+function rfIcmsSaida(icmsNcm){
+  const r = RF.icms_saida.find(x => Math.abs(rfNum(x.icms_ncm, -1) - rfNum(icmsNcm, -2)) < 1e-9);
+  return r ? rfNum(r.saida, 18.5) : 18.5;
+}
+function rfCredMk(mk){ return Object.assign({}, RF_CRED_PADRAO, RF_PADRAO.creditos[mk]||{}, RF.creditos[mk]||{}); }
+
+// CMV 2027 = VMLD + II + AFRMM + Despesas (sem PIS/Cofins). CBS/IBS pagos na importação são crédito
+// integral e ficam FORA do CMV (aparecem só para conferência). al = {cbs, ibs} em % do produto.
+function calcCMV(rmb, categ, cenario, cotRmb, cotUsd, ii_p, ipi_p, al, icms_p){
   const vmle = (rmb/cotRmb) * cotUsd * 1.05;
   const fp = (FRETE_PERC[cenario] || FRETE_PERC.medio)[categ] || .03;
   const vmld = vmle * (1 + fp);
   const afrmm = vmle * fp * .08;
   const ii = vmld * (ii_p/100);
   const ipi = (vmld + ii) * (ipi_p/100);
-  const pis = vmld * .021;
-  const cof = vmld * (cofins_p/100);
-  const cofExc = cofins_p > 9.65 ? vmld * ((cofins_p-9.65)/100) : 0;
-  const bcIcms = vmld + ii + ipi + pis + cof + afrmm;
+  const baseCbsIbs = vmld + ii + afrmm;
+  const cbs = baseCbsIbs * (al.cbs/100);
+  const ibs = baseCbsIbs * (al.ibs/100);
+  const bcIcms = vmld + ii + ipi + cbs + ibs + afrmm;
   const icms = icms_p > 0 ? (bcIcms/(1-icms_p/100)) * (icms_p/100) : 0;
   const desp = vmld * .10;
-  const cmv = vmld + ii + afrmm + desp + cofExc;
-  return { vmle, vmld, fp, afrmm, ii, ipi, pis, cof, cofExc, icms, desp, cmv };
+  const cmv = vmld + ii + afrmm + desp;
+  return { vmle, vmld, fp, afrmm, ii, ipi, pis:0, cof:0, cofExc:0, cbs, ibs, icms, desp, cmv, baseCbsIbs, bcIcms };
 }
-function calcMargem(cmv, ipi_p, preco, frete, tarifa_p, rebate_p, ads_p){
+// Margem 2027 ("por dentro"): IPI = preço × IPI%; ICMS = (preço + IPI) × ICMS de saída do NCM;
+// CBS+IBS = (preço − ICMS) × alíquota do produto. Créditos de tarifa, ads e frete reduzem o custo.
+function calcMargem(cmv, ipi_p, preco, frete, tarifa_p, rebate_p, ads_p, mk, icms_ncm, cbsibs_p){
   if(!preco) return null;
   const tarifa_rs = preco*(tarifa_p/100) - preco*(rebate_p/100);
   const ads_rs = preco*(ads_p/100);
-  const custo_aj = cmv - (tarifa_rs*.0925) - (ads_rs*.0925) - (frete*.0925);
-  const icms_s = preco*.185;
+  const cm = rfCredMk(mk), ae = rfAliqPadraoTot();
+  const k = (1 - cm.iss_pct/100) / (1 + ae) * ae;
+  const freteOk = !!cm.credita_frete && preco >= cm.pv_minimo;
+  const cred_frete_cbs = freteOk ? frete * k : 0;
+  const cred_frete_icms = freteOk ? frete * (cm.icms_frete_pct/100) : 0;
+  const cred_tarifa = cm.credita_tarifa ? tarifa_rs * k : 0;
+  const cred_ads = cm.credita_ads ? ads_rs * k : 0;
+  const cred_total = cred_frete_cbs + cred_frete_icms + cred_tarifa + cred_ads;
+  const custo_aj = cmv - cred_total;
   const ipi_s = preco*(ipi_p/100);
-  const piscof_s = (preco-icms_s)*.0925;
-  const margem_rs = preco - custo_aj - frete - tarifa_rs - ads_rs - icms_s - ipi_s - piscof_s;
+  const icms_pct = rfIcmsSaida(icms_ncm);
+  const icms_s = (preco + ipi_s) * (icms_pct/100);
+  const cbsibs_s = (preco - icms_s) * (cbsibs_p/100);
+  const margem_rs = preco - custo_aj - frete - tarifa_rs - ads_rs - cbsibs_s - icms_s - ipi_s;
   const margem_p = (margem_rs/preco)*100;
-  return { tarifa_rs, ads_rs, custo_aj, icms_s, ipi_s, piscof_s, margem_rs, margem_p };
+  return { tarifa_rs, ads_rs, k, freteOk, cm, cred_frete_cbs, cred_frete_icms, cred_tarifa, cred_ads, cred_total, custo_aj, ipi_s, icms_pct, icms_s, cbsibs_s, margem_rs, margem_p };
 }
 
 /* ======================= HELPERS GERAIS ======================= */
@@ -2339,6 +2444,7 @@ function irPara(viewId, built, label){
     loadedViews.add(viewId);
     if (viewId === "v-config") loadConfig();
     if (viewId === "v-ncm") loadNCMs();
+    if (viewId === "v-regras-fiscais") rfAbrir();
     if (viewId === "v-precificacoes") loadLotes();
     if (viewId === "v-pedidos") loadPedidos();
     if (viewId === "v-produtos") loadProdutos();
@@ -2565,11 +2671,97 @@ window.salvarConfig = async function(){
 };
 
 /* ============================================================ */
+/* =================== REGRAS FISCAIS 2027 (prévia) ============ */
+/* ============================================================ */
+let RF_ICMS_EDIT = [];
+const RF_MKS = [ ['ml','Mercado Livre'], ['sp','Shopee'], ['az','Amazon'], ['tkt','TikTok Shop'], ['mg','Magalu'] ];
+async function rfAbrir(){
+  await rfGarantir();
+  rfRender();
+}
+function rfFmt(v){ return v === null || v === undefined ? "" : String(v).replace(".", ","); }
+function rfTotalMostra(){
+  const cbs = parseNum(document.getElementById("rf_cbs").value) || 0;
+  const uf = parseNum(document.getElementById("rf_ibs_uf").value) || 0;
+  const mun = parseNum(document.getElementById("rf_ibs_mun").value) || 0;
+  document.getElementById("rf_total").innerHTML = `Total CBS + IBS: <b>${String(parseFloat((cbs+uf+mun).toFixed(4))).replace(".", ",")}%</b>`;
+}
+function rfRender(){
+  document.getElementById("rf_cbs").value = rfFmt(RF.cbs);
+  document.getElementById("rf_ibs_uf").value = rfFmt(RF.ibs_uf);
+  document.getElementById("rf_ibs_mun").value = rfFmt(RF.ibs_mun);
+  document.getElementById("rf_red_60").value = rfFmt(RF.reducoes["60%"]);
+  document.getElementById("rf_red_isento").value = rfFmt(RF.reducoes["Isento"]);
+  rfTotalMostra();
+  const inp = (id, v) => `<input type="text" inputmode="decimal" id="${id}" value="${rfFmt(v)}" class="mono-field" style="width:90px; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:13px; text-align:right;">`;
+  const sel = (id, v) => `<select id="${id}" style="padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:13px;"><option value="S"${v?" selected":""}>Sim</option><option value="N"${!v?" selected":""}>Não</option></select>`;
+  document.getElementById("rf_creditos").innerHTML = `<table style="min-width:640px;"><thead><tr><th>Marketplace</th><th>Credita frete</th><th>PV mínimo (R$)</th><th>ISS %</th><th>ICMS do frete %</th><th>Credita tarifa</th><th>Credita ads</th></tr></thead><tbody>` +
+    RF_MKS.map(([mk, nome]) => { const c = rfCredMk(mk); return `<tr><td><b>${nome}</b></td><td>${sel("rf_cr_"+mk+"_fr", c.credita_frete)}</td><td>${inp("rf_cr_"+mk+"_pv", c.pv_minimo)}</td><td>${inp("rf_cr_"+mk+"_iss", c.iss_pct)}</td><td>${inp("rf_cr_"+mk+"_icms", c.icms_frete_pct)}</td><td>${sel("rf_cr_"+mk+"_tar", c.credita_tarifa)}</td><td>${sel("rf_cr_"+mk+"_ads", c.credita_ads)}</td></tr>`; }).join("") +
+    `</tbody></table>`;
+  RF_ICMS_EDIT = JSON.parse(JSON.stringify(RF.icms_saida));
+  rfIcmsRender();
+  const info = document.getElementById("rf_info");
+  info.textContent = RF.atualizado_em ? `Última alteração: ${new Date(RF.atualizado_em).toLocaleString("pt-BR")}${RF.atualizado_por ? " · " + RF.atualizado_por : ""}` : "";
+}
+function rfIcmsRender(){
+  const el = document.getElementById("rf_icms");
+  const cell = "padding:5px 8px;";
+  const style = "width:110px; padding:7px 9px; border:1px solid var(--border-strong); border-radius:6px; font-size:13px; text-align:right;";
+  el.innerHTML = `<table style="min-width:0; max-width:460px;"><thead><tr><th>ICMS do NCM %</th><th>ICMS de saída %</th><th></th></tr></thead><tbody>` +
+    (RF_ICMS_EDIT.length ? RF_ICMS_EDIT.map((r, i) => `<tr><td style="${cell}"><input type="text" inputmode="decimal" class="mono-field" value="${rfFmt(r.icms_ncm)}" style="${style}" oninput="RF_ICMS_EDIT[${i}].icms_ncm = parseNum(this.value)"></td><td style="${cell}"><input type="text" inputmode="decimal" class="mono-field" value="${rfFmt(r.saida)}" style="${style}" oninput="RF_ICMS_EDIT[${i}].saida = parseNum(this.value)"></td><td style="${cell}"><button class="btn-icon" title="Remover linha" onclick="rfIcmsDel(${i})">✕</button></td></tr>`).join("") : `<tr><td colspan="3" class="empty-state" style="padding:18px;">Nenhuma linha: todo NCM usará 18,5%.</td></tr>`) +
+    `</tbody></table>`;
+}
+window.rfIcmsAdd = function(){ RF_ICMS_EDIT.push({ icms_ncm: null, saida: null }); rfIcmsRender(); };
+window.rfIcmsDel = function(i){ RF_ICMS_EDIT.splice(i, 1); rfIcmsRender(); };
+window.rfSalvar = async function(){
+  const g = id => parseNum(document.getElementById(id).value);
+  const ok01 = v => v !== null && v >= 0 && v <= 100;
+  const cbs = g("rf_cbs"), uf = g("rf_ibs_uf"), mun = g("rf_ibs_mun");
+  if (![cbs, uf, mun].every(ok01)){ toast("Informe CBS, IBS UF e IBS MUN entre 0 e 100.", "error"); return; }
+  const r60 = g("rf_red_60"), riso = g("rf_red_isento");
+  if (!ok01(r60) || !ok01(riso)){ toast("As reduções devem estar entre 0 e 100.", "error"); return; }
+  const creditos = {};
+  for (const [mk, nome] of RF_MKS){
+    const pv = g(`rf_cr_${mk}_pv`), iss = g(`rf_cr_${mk}_iss`), icms = g(`rf_cr_${mk}_icms`);
+    if (pv === null || pv < 0 || !ok01(iss) || !ok01(icms)){ toast(`Confira PV mínimo, ISS e ICMS do frete de ${nome}.`, "error"); return; }
+    creditos[mk] = {
+      credita_frete: document.getElementById(`rf_cr_${mk}_fr`).value === "S",
+      pv_minimo: pv, iss_pct: iss, icms_frete_pct: icms,
+      credita_tarifa: document.getElementById(`rf_cr_${mk}_tar`).value === "S",
+      credita_ads: document.getElementById(`rf_cr_${mk}_ads`).value === "S",
+    };
+  }
+  const icms_saida = [];
+  const vistos = new Set();
+  for (const r of RF_ICMS_EDIT){
+    if (r.icms_ncm === null && r.saida === null) continue;
+    if (!ok01(r.icms_ncm) || !ok01(r.saida)){ toast("ICMS de saída: preencha os dois valores (0 a 100) de cada linha.", "error"); return; }
+    if (vistos.has(r.icms_ncm)){ toast(`ICMS de saída: o ICMS ${fmtN(r.icms_ncm)}% aparece duas vezes.`, "error"); return; }
+    vistos.add(r.icms_ncm);
+    icms_saida.push({ icms_ncm: r.icms_ncm, saida: r.saida });
+  }
+  const payload = {
+    id: 1, cbs, ibs_uf: uf, ibs_mun: mun,
+    reducoes: { "Não": 0, "60%": r60, "Isento": riso },
+    creditos, icms_saida,
+    atualizado_em: new Date().toISOString(),
+    atualizado_por: (AUTH && AUTH.usuario) || null,
+  };
+  const { error } = await db.from("imp_regras_fiscais").upsert(payload, { onConflict: "id" });
+  if (error){ toast("Erro ao salvar as Regras Fiscais.", "error"); return; }
+  RF = { cbs, ibs_uf: uf, ibs_mun: mun, reducoes: payload.reducoes, creditos, icms_saida, atualizado_em: payload.atualizado_em, atualizado_por: payload.atualizado_por };
+  rfRender();
+  if (loadedViews.has("v-ncm") && typeof renderNCMs === "function") renderNCMs();
+  toast("Regras Fiscais salvas. Para atualizar um lote já salvo, abra o lote e clique em Recalcular.");
+};
+
+/* ============================================================ */
 /* ======================= BANCO DE DADOS NCM ==================== */
 /* ============================================================ */
 let NCMS = [];
 
 async function loadNCMs(){
+  await rfGarantir();
   const { data, error } = await db.from("imp_ncms").select("*").order("ncm");
   if (error){ toast("Erro ao carregar NCMs.", "error"); return; }
   NCMS = data;
@@ -2580,14 +2772,16 @@ function renderNCMs(){
   let list = NCMS;
   if (q) list = list.filter(n => (n.ncm||"").toLowerCase().includes(q) || (n.descricao||"").toLowerCase().includes(q));
   const tbody = document.getElementById("ncmTbody");
-  if (!list.length){ tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Nenhum NCM encontrado.</td></tr>`; return; }
-  tbody.innerHTML = list.map(n => `
+  if (!list.length){ tbody.innerHTML = `<tr><td colspan="10" class="empty-state">Nenhum NCM encontrado.</td></tr>`; return; }
+  tbody.innerHTML = list.map(n => { const red = n.reducao_cbs_ibs || "Não"; const al = rfAliqProduto(red); return `
     <tr>
       <td class="mono">${escapeHtml(n.ncm)}</td>
       <td>${escapeHtml(n.descricao) || "—"}</td>
       <td class="num mono">${fmtN(n.ii)}</td>
       <td class="num mono">${fmtN(n.ipi)}</td>
-      <td class="num mono">${fmtN(n.cofins)}</td>
+      <td>${escapeHtml(red)}</td>
+      <td class="num mono">${fmtN(al.cbs)}</td>
+      <td class="num mono">${fmtN(al.ibs)}</td>
       <td class="num mono">${fmtN(n.icms)}</td>
       <td class="num mono">${n.parametro_usd_kg === null || n.parametro_usd_kg === undefined || n.parametro_usd_kg === "" ? "—" : fmtN(n.parametro_usd_kg)}</td>
       <td class="actions-cell">
@@ -2595,8 +2789,13 @@ function renderNCMs(){
         <button class="btn-icon" title="Excluir" onclick="confirmarExcluirNCM('${n.id}','${escapeHtml(n.ncm)}')">🗑</button>
       </td>
     </tr>
-  `).join("");
+  `; }).join("");
 }
+window.ncmAtualizaAliq = function(){
+  const al = rfAliqProduto(document.getElementById("ncm_reducao").value || "Não");
+  document.getElementById("ncm_cbs").value = fmtN(al.cbs);
+  document.getElementById("ncm_ibs").value = fmtN(al.ibs);
+};
 let editingNcmId = null;
 window.abrirNovoNCM = function(){
   editingNcmId = null;
@@ -2604,7 +2803,8 @@ window.abrirNovoNCM = function(){
   ["ncm_codigo","ncm_descricao"].forEach(id => document.getElementById(id).value = "");
   document.getElementById("ncm_ii").value = "";
   document.getElementById("ncm_ipi").value = "";
-  document.getElementById("ncm_cofins").value = "9.65";
+  document.getElementById("ncm_reducao").value = "Não";
+  ncmAtualizaAliq();
   document.getElementById("ncm_icms").value = "18";
   document.getElementById("ncm_parametro").value = "";
   document.getElementById("err_ncm_codigo").textContent = "";
@@ -2619,7 +2819,8 @@ window.abrirEditarNCM = function(id){
   document.getElementById("ncm_descricao").value = n.descricao || "";
   document.getElementById("ncm_ii").value = n.ii;
   document.getElementById("ncm_ipi").value = n.ipi;
-  document.getElementById("ncm_cofins").value = n.cofins;
+  document.getElementById("ncm_reducao").value = n.reducao_cbs_ibs || "Não";
+  ncmAtualizaAliq();
   document.getElementById("ncm_icms").value = n.icms;
   document.getElementById("ncm_parametro").value = n.parametro_usd_kg ?? "";
   document.getElementById("err_ncm_codigo").textContent = "";
@@ -2637,7 +2838,7 @@ window.salvarNCM = async function(){
     descricao: document.getElementById("ncm_descricao").value.trim() || null,
     ii: parseNum(document.getElementById("ncm_ii").value) || 0,
     ipi: parseNum(document.getElementById("ncm_ipi").value) || 0,
-    cofins: parseNum(document.getElementById("ncm_cofins").value) ?? 9.65,
+    reducao_cbs_ibs: document.getElementById("ncm_reducao").value || "Não",
     icms: parseNum(document.getElementById("ncm_icms").value) ?? 18,
     parametro_usd_kg: parseNum(document.getElementById("ncm_parametro").value),
   };
@@ -3184,6 +3385,7 @@ let LOTES = [];
 let loteAtual = null;
 
 async function loadLotes(){
+  await rfGarantir();
   const { data, error } = await db.from("imp_lotes").select("*").order("ordem").order("created_at", {ascending:false});
   if (error){ toast("Erro ao carregar lotes.", "error"); return; }
   LOTES = data;
@@ -3274,6 +3476,7 @@ window.criarLote = async function(){
 };
 
 window.abrirEditorLote = async function(id){
+  await rfGarantir();
   const { data: lote, error } = await db.from("imp_lotes").select("*").eq("id", id).single();
   if (error){ toast("Erro ao abrir lote.", "error"); return; }
   const { data: produtos } = await db.from("imp_lote_produtos").select("*").eq("lote_id", id).order("ordem");
@@ -3352,13 +3555,15 @@ window.loteCenarioMudou = async function(){
   loteAtual.cenario = cenario; loteAtual.cot_rmb = cotRmb; loteAtual.cot_usd = cotUsd;
   await db.from("imp_lotes").update({ cenario, cot_rmb: cotRmb, cot_usd: cotUsd }).eq("id", loteAtual.id);
   for (const p of loteAtual.produtos){
-    const c = calcCMV(p.rmb, p.categ, cenario, cotRmb, cotUsd, p.ii_p, p.ipi_p, p.cofins_p, p.icms_p);
-    Object.assign(p, c);
+    const reducao = p.reducao || "Não";
+    const al = rfAliqProduto(reducao);
+    const c = calcCMV(p.rmb, p.categ, cenario, cotRmb, cotUsd, p.ii_p, p.ipi_p, al, p.icms_p);
+    Object.assign(p, c, { reducao, cbs_p: al.cbs, ibs_p: al.ibs });
     const mktNovo = {};
     MKT_KEYS.forEach(mk => {
       const m = p.mkt[mk];
       if (m){
-        const mg = calcMargem(c.cmv, p.ipi_p, m.preco, m.frete, m.tarifa, m.rebate, m.ads);
+        const mg = calcMargem(c.cmv, p.ipi_p, m.preco, m.frete, m.tarifa, m.rebate, m.ads, mk, p.icms_p, al.tot);
         mktNovo[mk] = { ...m, margem_p: mg?.margem_p||0, margem_rs: mg?.margem_rs||0 };
       }
     });
@@ -3366,10 +3571,11 @@ window.loteCenarioMudou = async function(){
     await db.from("imp_lote_produtos").update({
       vmle: c.vmle, vmld: c.vmld, fp: c.fp, afrmm: c.afrmm,
       ii: c.ii, ipi: c.ipi, pis: c.pis, cof: c.cof, cof_exc: c.cofExc, icms: c.icms, desp: c.desp, cmv: c.cmv,
+      reducao, cbs_p: al.cbs, ibs_p: al.ibs, cbs: c.cbs, ibs: c.ibs,
       mkt: p.mkt,
     }).eq("id", p.id);
   }
-  toast("CMV e margens recalculados pro novo cenário/câmbio.");
+  toast("CMV e margens recalculados (cenário, câmbio e Regras Fiscais atuais).");
   renderProdutosLote();
 };
 
@@ -3528,7 +3734,7 @@ window.abrirNovoProdutoLote = function(){
   document.getElementById("pl_categ").value = "medio";
   document.getElementById("pl_ii_p").value = "";
   document.getElementById("pl_ipi_p").value = "";
-  document.getElementById("pl_cofins_p").value = "9.65";
+  document.getElementById("pl_reducao").value = "Não";
   document.getElementById("pl_icms_p").value = "18";
   document.getElementById("err_pl_ncm_lookup").textContent = "";
   montarMktGrid({});
@@ -3547,7 +3753,7 @@ window.abrirEditarProdutoLote = function(id){
   document.getElementById("pl_rmb").value = p.rmb;
   document.getElementById("pl_ii_p").value = p.ii_p;
   document.getElementById("pl_ipi_p").value = p.ipi_p;
-  document.getElementById("pl_cofins_p").value = p.cofins_p;
+  document.getElementById("pl_reducao").value = p.reducao || "Não";
   document.getElementById("pl_icms_p").value = p.icms_p;
   document.getElementById("err_pl_ncm_lookup").textContent = "";
   montarMktGrid(p.mkt || {});
@@ -3566,7 +3772,7 @@ window.plNcmSelecionar = function(codigo){
   if (achado){
     document.getElementById("pl_ii_p").value = achado.ii;
     document.getElementById("pl_ipi_p").value = achado.ipi;
-    document.getElementById("pl_cofins_p").value = achado.cofins;
+    document.getElementById("pl_reducao").value = achado.reducao_cbs_ibs || "Não";
     document.getElementById("pl_icms_p").value = achado.icms;
     errEl.style.color = "var(--success)";
     errEl.textContent = `✓ Preenchido a partir da Base NCM (${achado.descricao||''})`;
@@ -3578,15 +3784,22 @@ function getCmvContext(){
   if (loteAtual) return { cenario: document.getElementById("le_cenario").value, cotRmb: parseNum(document.getElementById("le_cot_rmb").value)||loteAtual.cot_rmb, cotUsd: parseNum(document.getElementById("le_cot_usd").value)||loteAtual.cot_usd };
   return { cenario:"medio", cotRmb:7, cotUsd:5.80 };
 }
+// alíquotas de CBS/IBS do produto no formulário (a partir da Redução escolhida); atualiza os campos travados
+function plAliqAtual(){
+  const al = rfAliqProduto(document.getElementById("pl_reducao").value || "Não");
+  document.getElementById("pl_cbs_p").value = fmtN(al.cbs);
+  document.getElementById("pl_ibs_p").value = fmtN(al.ibs);
+  return al;
+}
 window.recalcularPreviewProdLote = function(){
   const rmb = parseNum(document.getElementById("pl_rmb").value) || 0;
   const categ = document.getElementById("pl_categ").value;
   const ii_p = parseNum(document.getElementById("pl_ii_p").value) || 0;
   const ipi_p = parseNum(document.getElementById("pl_ipi_p").value) || 0;
-  const cofins_p = parseNum(document.getElementById("pl_cofins_p").value) ?? 9.65;
   const icms_p = parseNum(document.getElementById("pl_icms_p").value) ?? 18;
+  const al = plAliqAtual();
   const ctx = getCmvContext();
-  const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, cofins_p, icms_p);
+  const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, al, icms_p);
   document.getElementById("cmvPreview").textContent = fmtR(c.cmv);
 
   MKT_KEYS.forEach(mk => {
@@ -3599,7 +3812,7 @@ window.recalcularPreviewProdLote = function(){
     const ads = parseNum(document.getElementById(`mkt_${mk}_ads`).value) || 0;
     const margemEl = document.getElementById(`mkt_${mk}_margem`);
     if (!preco){ margemEl.textContent = "—"; margemEl.style.background = "var(--surface)"; margemEl.style.color = "var(--text-faint)"; return; }
-    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads);
+    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, icms_p, al.tot);
     margemEl.textContent = fmtN(m.margem_p,1) + "%  ·  " + fmtR(m.margem_rs);
     if (m.margem_p > 0){ margemEl.style.background = "var(--success-soft)"; margemEl.style.color = "#166534"; }
     else if (m.margem_p < 0){ margemEl.style.background = "var(--danger-soft)"; margemEl.style.color = "#991b1b"; }
@@ -3614,16 +3827,17 @@ window.plMostrarCalculo = function(){
   const categ = document.getElementById("pl_categ").value;
   const ii_p = parseNum(document.getElementById("pl_ii_p").value) || 0;
   const ipi_p = parseNum(document.getElementById("pl_ipi_p").value) || 0;
-  const cofins_p = parseNum(document.getElementById("pl_cofins_p").value) ?? 9.65;
   const icms_p = parseNum(document.getElementById("pl_icms_p").value) ?? 18;
+  const reducao = document.getElementById("pl_reducao").value || "Não";
+  const al = plAliqAtual();
   const ctx = getCmvContext();
-  const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, cofins_p, icms_p);
+  const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, al, icms_p);
   const nCen = { baixo:"Baixo", medio:"Médio", alto:"Alto" }[ctx.cenario] || ctx.cenario;
   const nCat = { bom:"Bom", medio:"Médio", ruim:"Ruim" }[categ] || categ;
   const usd = ctx.cotRmb ? rmb / ctx.cotRmb : 0;
   const brl = usd * ctx.cotUsd;
-  const bcIcms = c.vmld + c.ii + c.ipi + c.pis + c.cof + c.afrmm;
   const pc = v => fmtN(v, 2) + "%";
+  const pc4 = v => String(parseFloat(Number(v).toFixed(4))).replace(".", ",") + "%";
 
   const linha = (titulo, conta, valor, opts) => {
     opts = opts || {};
@@ -3641,7 +3855,7 @@ window.plMostrarCalculo = function(){
   const secao = t => `<div style="padding:10px 12px 6px; font-size:11.5px; font-weight:800; letter-spacing:.6px; text-transform:uppercase; color:var(--accent);">${t}</div>`;
 
   let html = secao("1) Custo do produto (CMV)");
-  html += `<div style="margin:0 12px 8px; padding:8px 10px; background:var(--surface-alt); border-radius:8px; font-size:12px; color:var(--text-muted);">Usando: cenário de frete <b>${nCen}</b> · categoria <b>${nCat}</b> · RMB = <b>${fmtN(ctx.cotRmb,4)}</b> por US$ · dólar = <b>R$ ${fmtN(ctx.cotUsd,4)}</b>${loteAtual ? "" : " <i>(produto avulso: valores padrão do sistema)</i>"}</div>`;
+  html += `<div style="margin:0 12px 8px; padding:8px 10px; background:var(--surface-alt); border-radius:8px; font-size:12px; color:var(--text-muted);">Usando: cenário de frete <b>${nCen}</b> · categoria <b>${nCat}</b> · RMB = <b>${fmtN(ctx.cotRmb,4)}</b> por US$ · dólar = <b>R$ ${fmtN(ctx.cotUsd,4)}</b> · redução CBS/IBS <b>${escapeHtml(reducao)}</b> (CBS ${pc4(al.cbs)} + IBS ${pc4(al.ibs)} = ${pc4(al.tot)})${loteAtual ? "" : " <i>(produto avulso: valores padrão do sistema)</i>"}</div>`;
   html += `<div style="border-top:1px solid var(--border);">`;
   html += linha("Preço em yuan", "informado no cadastro", "¥ " + fmtN(rmb,2));
   html += linha("Converte para dólar", `¥ ${fmtN(rmb,2)} ÷ ${fmtN(ctx.cotRmb,4)}`, "US$ " + fmtN(usd,2));
@@ -3652,15 +3866,13 @@ window.plMostrarCalculo = function(){
   html += linha("AFRMM", `${fmtR(c.vmle)} × ${pc(c.fp*100)} × 8%`, fmtR(c.afrmm));
   html += linha("Imposto de Importação (II)", `${fmtR(c.vmld)} × ${pc(ii_p)}`, fmtR(c.ii));
   html += linha("Despesas de importação", `${fmtR(c.vmld)} × 10%`, fmtR(c.desp));
-  html += linha("COFINS excedente", cofins_p > 9.65 ? `${fmtR(c.vmld)} × (${pc(cofins_p)} − 9,65%)` : `COFINS de ${pc(cofins_p)} não passa de 9,65%, então não há excedente`, fmtR(c.cofExc));
-  html += linha("CMV = VMLD + II + AFRMM + Despesas + COFINS excedente", `${fmtR(c.vmld)} + ${fmtR(c.ii)} + ${fmtR(c.afrmm)} + ${fmtR(c.desp)} + ${fmtR(c.cofExc)}`, fmtR(c.cmv), { destaque:true, cor:"var(--accent-dark)" });
+  html += linha("CMV = VMLD + II + AFRMM + Despesas", `${fmtR(c.vmld)} + ${fmtR(c.ii)} + ${fmtR(c.afrmm)} + ${fmtR(c.desp)}`, fmtR(c.cmv), { destaque:true, cor:"var(--accent-dark)" });
   html += `</div>`;
   html += `<div style="margin:10px 12px 0; font-size:11.5px; color:var(--text-faint);">Abaixo, impostos que o sistema calcula só para conferência — <b>não entram no CMV</b> porque são recuperados (crédito):</div>`;
   html += `<div style="border-top:1px solid var(--border); margin-top:6px;">`;
   html += linha("IPI (crédito)", `(${fmtR(c.vmld)} + ${fmtR(c.ii)}) × ${pc(ipi_p)}`, fmtR(c.ipi), { suave:true });
-  html += linha("PIS (crédito)", `${fmtR(c.vmld)} × 2,1%`, fmtR(c.pis), { suave:true });
-  html += linha("COFINS (crédito)", `${fmtR(c.vmld)} × ${pc(cofins_p)}`, fmtR(c.cof), { suave:true });
-  html += linha("ICMS (crédito)", icms_p > 0 ? `base ${fmtR(bcIcms)} ÷ (1 − ${pc(icms_p)}) × ${pc(icms_p)}` : "ICMS 0%", fmtR(c.icms), { suave:true });
+  html += linha("CBS/IBS pagos na importação (crédito integral)", `(${fmtR(c.vmld)} + II ${fmtR(c.ii)} + AFRMM ${fmtR(c.afrmm)} = base ${fmtR(c.baseCbsIbs)}) × ${pc4(al.tot)} · CBS ${fmtR(c.cbs)} + IBS ${fmtR(c.ibs)}`, fmtR(c.cbs + c.ibs), { suave:true });
+  html += linha("ICMS (crédito)", icms_p > 0 ? `base ${fmtR(c.bcIcms)} (VMLD + II + IPI + CBS/IBS + AFRMM) ÷ (1 − ${pc(icms_p)}) × ${pc(icms_p)}` : "ICMS 0%", fmtR(c.icms), { suave:true });
   html += `</div>`;
 
   let temMkt = false;
@@ -3674,21 +3886,40 @@ window.plMostrarCalculo = function(){
     const tarifa = parseNum(document.getElementById(`mkt_${mk}_tarifa`).value) || 0;
     const rebate = parseNum(document.getElementById(`mkt_${mk}_rebate`).value) || 0;
     const ads = parseNum(document.getElementById(`mkt_${mk}_ads`).value) || 0;
-    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads);
-    const credT = m.tarifa_rs * .0925, credA = m.ads_rs * .0925, credF = frete * .0925;
+    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, icms_p, al.tot);
     const corM = m.margem_p > 0 ? "#166534" : (m.margem_p < 0 ? "#991b1b" : "var(--text)");
-    html += secao(`2) Margem — ${MKT_LABEL[mk]}`);
+    const kTxt = `(1 − ISS ${pc(m.cm.iss_pct)}) ÷ (1 + ${pc4(rfAliqPadraoTot()*100)}) × ${pc4(rfAliqPadraoTot()*100)} = ${pc4(m.k*100)}`;
+    // bloco 2 — custo ajustado
+    html += secao(`2) Custo ajustado — ${MKT_LABEL[mk]}`);
+    html += `<div style="border-top:1px solid var(--border);">`;
+    html += linha("CMV", "do bloco 1", fmtR(c.cmv));
+    if (m.freteOk && frete > 0){
+      html += linha("− Crédito CBS/IBS do frete", `${pc4(m.k*100)} × frete ${fmtR(frete)}`, "− " + fmtR(m.cred_frete_cbs), { cor:"#166534" });
+      html += linha("− Crédito ICMS do frete", `${pc(m.cm.icms_frete_pct)} × frete ${fmtR(frete)}`, "− " + fmtR(m.cred_frete_icms), { cor:"#166534" });
+    } else {
+      const mot = !(frete > 0) ? "sem frete" : (!m.cm.credita_frete ? `${MKT_LABEL[mk]} não credita frete` : `preço ${fmtR(preco)} abaixo do PV mínimo ${fmtR(m.cm.pv_minimo)}`);
+      html += linha("Frete sem crédito", mot, fmtR(0), { suave:true });
+    }
+    html += m.cm.credita_tarifa && m.tarifa_rs ? linha("− Crédito CBS/IBS da tarifa", `${pc4(m.k*100)} × tarifa ${fmtR(m.tarifa_rs)}`, "− " + fmtR(m.cred_tarifa), { cor:"#166534" }) : linha("Tarifa sem crédito", m.cm.credita_tarifa ? "sem tarifa" : "não credita tarifa", fmtR(0), { suave:true });
+    html += m.cm.credita_ads && m.ads_rs ? linha("− Crédito CBS/IBS do ads", `${pc4(m.k*100)} × ads ${fmtR(m.ads_rs)}`, "− " + fmtR(m.cred_ads), { cor:"#166534" }) : linha("Ads sem crédito", m.cm.credita_ads ? "sem ads" : "não credita ads", fmtR(0), { suave:true });
+    html += linha("Custo ajustado", `CMV ${fmtR(c.cmv)} − créditos ${fmtR(m.cred_total)} · crédito de serviço = ${kTxt}`, fmtR(m.custo_aj), { destaque:true });
+    html += `</div>`;
+    // bloco 3 — impostos de saída
+    html += secao(`3) Impostos de saída — ${MKT_LABEL[mk]}`);
+    html += `<div style="border-top:1px solid var(--border);">`;
+    html += linha("IPI da venda", `${fmtR(preco)} × ${pc(ipi_p)}`, fmtR(m.ipi_s));
+    html += linha("ICMS da venda", `${pc(m.icms_pct)} (ICMS ${pc(icms_p)} do NCM) × (preço ${fmtR(preco)} + IPI ${fmtR(m.ipi_s)} = base ${fmtR(preco + m.ipi_s)})`, fmtR(m.icms_s));
+    html += linha("CBS + IBS da venda", `${pc4(al.tot)} (CBS ${pc4(al.cbs)} + IBS ${pc4(al.ibs)}) × (preço ${fmtR(preco)} − ICMS ${fmtR(m.icms_s)} = base ${fmtR(preco - m.icms_s)})`, fmtR(m.cbsibs_s));
+    html += linha("Total de impostos de saída", `${fmtN((m.ipi_s + m.icms_s + m.cbsibs_s)/preco*100, 2)}% do preço`, fmtR(m.ipi_s + m.icms_s + m.cbsibs_s), { destaque:true });
+    html += `</div>`;
+    // bloco 4 — margem
+    html += secao(`4) Margem — ${MKT_LABEL[mk]}`);
     html += `<div style="border-top:1px solid var(--border);">`;
     html += linha("Preço de venda", "informado", fmtR(preco));
     html += linha("Frete cobrado do vendedor", "informado", fmtR(frete));
     html += linha("Tarifa do marketplace", `${fmtR(preco)} × (${pc(tarifa)} − rebate ${pc(rebate)})`, fmtR(m.tarifa_rs));
     html += linha("Anúncios (Ads)", `${fmtR(preco)} × ${pc(ads)}`, fmtR(m.ads_rs));
-    html += linha("ICMS da venda (fixo 18,5%)", `${fmtR(preco)} × 18,5%`, fmtR(m.icms_s));
-    html += linha("IPI da venda", `${fmtR(preco)} × ${pc(ipi_p)}`, fmtR(m.ipi_s));
-    html += linha("PIS/COFINS da venda (9,25%)", `(${fmtR(preco)} − ICMS ${fmtR(m.icms_s)}) × 9,25%`, fmtR(m.piscof_s));
-    html += linha("Crédito de PIS/COFINS sobre tarifa, ads e frete", `9,25% × (${fmtR(m.tarifa_rs)} + ${fmtR(m.ads_rs)} + ${fmtR(frete)}) = ${fmtR(credT)} + ${fmtR(credA)} + ${fmtR(credF)}`, fmtR(credT + credA + credF));
-    html += linha("Custo ajustado", `CMV ${fmtR(c.cmv)} − créditos ${fmtR(credT + credA + credF)}`, fmtR(m.custo_aj));
-    html += linha("Margem em R$", `${fmtR(preco)} − custo ajustado ${fmtR(m.custo_aj)} − frete ${fmtR(frete)} − tarifa ${fmtR(m.tarifa_rs)} − ads ${fmtR(m.ads_rs)} − ICMS ${fmtR(m.icms_s)} − IPI ${fmtR(m.ipi_s)} − PIS/COFINS ${fmtR(m.piscof_s)}`, fmtR(m.margem_rs), { destaque:true, cor:corM });
+    html += linha("Margem em R$", `${fmtR(preco)} − custo ajustado ${fmtR(m.custo_aj)} − frete ${fmtR(frete)} − tarifa ${fmtR(m.tarifa_rs)} − ads ${fmtR(m.ads_rs)} − CBS/IBS ${fmtR(m.cbsibs_s)} − ICMS ${fmtR(m.icms_s)} − IPI ${fmtR(m.ipi_s)}`, fmtR(m.margem_rs), { destaque:true, cor:corM });
     html += linha("Margem em %", `${fmtR(m.margem_rs)} ÷ ${fmtR(preco)}`, fmtN(m.margem_p,2) + "%", { destaque:true, cor:corM });
     html += `</div>`;
   });
@@ -3710,10 +3941,11 @@ window.salvarProdutoLote = async function(){
   const rmb = parseNum(document.getElementById("pl_rmb").value) || 0;
   const ii_p = parseNum(document.getElementById("pl_ii_p").value) || 0;
   const ipi_p = parseNum(document.getElementById("pl_ipi_p").value) || 0;
-  const cofins_p = parseNum(document.getElementById("pl_cofins_p").value) ?? 9.65;
   const icms_p = parseNum(document.getElementById("pl_icms_p").value) ?? 18;
+  const reducao = document.getElementById("pl_reducao").value || "Não";
+  const al = plAliqAtual();
   const ctx = getCmvContext();
-  const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, cofins_p, icms_p);
+  const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, al, icms_p);
 
   const mkt = {};
   MKT_KEYS.forEach(mk => {
@@ -3722,7 +3954,7 @@ window.salvarProdutoLote = async function(){
     const tarifa = parseNum(document.getElementById(`mkt_${mk}_tarifa`).value) || 0;
     const rebate = parseNum(document.getElementById(`mkt_${mk}_rebate`).value) || 0;
     const ads = parseNum(document.getElementById(`mkt_${mk}_ads`).value) || 0;
-    const m = preco ? calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads) : null;
+    const m = preco ? calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, icms_p, al.tot) : null;
     mkt[mk] = { preco: preco||0, frete, tarifa, rebate, ads, margem_p: m?.margem_p||0, margem_rs: m?.margem_rs||0 };
   });
 
@@ -3730,9 +3962,10 @@ window.salvarProdutoLote = async function(){
     lote_id: loteAtual.id, nome,
     sku: document.getElementById("pl_sku").value.trim(),
     ncm: document.getElementById("pl_ncm").value.trim(),
-    categ, rmb, ii_p, ipi_p, cofins_p, icms_p,
+    categ, rmb, ii_p, ipi_p, icms_p, reducao, cbs_p: al.cbs, ibs_p: al.ibs,
     vmle: c.vmle, vmld: c.vmld, fp: c.fp, afrmm: c.afrmm,
     ii: c.ii, ipi: c.ipi, pis: c.pis, cof: c.cof, cof_exc: c.cofExc, icms: c.icms, desp: c.desp, cmv: c.cmv,
+    cbs: c.cbs, ibs: c.ibs,
     mkt,
     ordem: editingProdLoteId ? loteAtual.produtos.find(p=>p.id===editingProdLoteId).ordem : loteAtual.produtos.length,
   };
@@ -3810,7 +4043,7 @@ window.crNcmInput = function(el, i, soAbrir){
     l.ncmTxt = el.value;
     l.ncm = (soNum && el.value.replace(/\D/g,"").length === 8) ? el.value : "";
     // mudou o texto → as alíquotas carregadas antes deixam de valer
-    delete l.ii_p; delete l.ipi_p; delete l.cofins_p; delete l.icms_p;
+    delete l.ii_p; delete l.ipi_p; delete l.reducao; delete l.icms_p;
     const btn = el.parentElement.querySelector("button");
     if (btn){ btn.textContent = "OK"; btn.style.color = ""; btn.style.borderColor = ""; }
   }
@@ -3819,7 +4052,7 @@ window.crNcmInput = function(el, i, soAbrir){
 function crNcmEscolher(i, el, n){
   const l = crLinhas[i];
   el.value = n.ncm; l.ncm = n.ncm; l.ncmTxt = n.ncm;
-  l.ii_p = n.ii; l.ipi_p = n.ipi; l.cofins_p = n.cofins; l.icms_p = n.icms;
+  l.ii_p = n.ii; l.ipi_p = n.ipi; l.reducao = n.reducao_cbs_ibs || "Não"; l.icms_p = n.icms;
   el.title = n.descricao || "";
   const btn = el.parentElement.querySelector("button");
   if (btn){ btn.textContent = "✓"; btn.style.color = "var(--success)"; btn.style.borderColor = "var(--success)"; }
@@ -3830,7 +4063,7 @@ window.crBuscarNCM = function(i, btn){
   if (!ncmVal){ toast("Escolha um NCM da lista ou digite os 8 dígitos.", "error"); return; }
   const achado = NCMS.find(n => n.ncm === ncmVal);
   if (achado){
-    crLinhas[i].ii_p = achado.ii; crLinhas[i].ipi_p = achado.ipi; crLinhas[i].cofins_p = achado.cofins; crLinhas[i].icms_p = achado.icms;
+    crLinhas[i].ii_p = achado.ii; crLinhas[i].ipi_p = achado.ipi; crLinhas[i].reducao = achado.reducao_cbs_ibs || "Não"; crLinhas[i].icms_p = achado.icms;
     btn.textContent = "✓"; btn.style.color = "var(--success)"; btn.style.borderColor = "var(--success)";
     toast("NCM encontrado — alíquotas carregadas!");
   } else {
@@ -3846,15 +4079,16 @@ window.salvarCadastroRapido = async function(){
     const categ = l.categ || "medio";
     const ii_p = l.ii_p !== undefined ? parseNum(String(l.ii_p)) || 0 : 0;
     const ipi_p = l.ipi_p !== undefined ? parseNum(String(l.ipi_p)) || 0 : 0;
-    const cofins_p = l.cofins_p !== undefined ? parseNum(String(l.cofins_p)) : 9.65;
     const icms_p = l.icms_p !== undefined ? parseNum(String(l.icms_p)) : 18;
-    const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, cofins_p, icms_p);
+    const reducao = l.reducao || "Não";
+    const al = rfAliqProduto(reducao);
+    const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, al, icms_p);
     const mkt = {};
     MKT_KEYS.forEach(mk => { mkt[mk] = { preco:0, frete:MKT_DEF[mk].f, tarifa:MKT_DEF[mk].t, rebate:0, ads:0, margem_p:0, margem_rs:0 }; });
     return {
       lote_id: loteAtual.id, nome: l.nome.trim(), sku: (l.sku||"").trim(), ncm: (l.ncm||"").trim(),
-      categ, rmb, ii_p, ipi_p, cofins_p, icms_p,
-      vmle: c.vmle, vmld: c.vmld, fp: c.fp, afrmm: c.afrmm, ii: c.ii, ipi: c.ipi, pis: c.pis, cof: c.cof, cof_exc: c.cofExc, icms: c.icms, desp: c.desp, cmv: c.cmv,
+      categ, rmb, ii_p, ipi_p, icms_p, reducao, cbs_p: al.cbs, ibs_p: al.ibs,
+      vmle: c.vmle, vmld: c.vmld, fp: c.fp, afrmm: c.afrmm, ii: c.ii, ipi: c.ipi, pis: c.pis, cof: c.cof, cof_exc: c.cofExc, icms: c.icms, desp: c.desp, cmv: c.cmv, cbs: c.cbs, ibs: c.ibs,
       mkt, ordem: loteAtual.produtos.length + idx,
     };
   });
