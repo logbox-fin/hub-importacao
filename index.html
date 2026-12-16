@@ -5514,6 +5514,108 @@ function validarForm(){
 // null nesse caso, e quem chama trata null como "não consegui confirmar, bloqueia por segurança" em vez
 // de deixar passar. O próprio banco também tem uma trava de SKU único (nunca deixa duplicar de verdade),
 // mas essa checagem na tela é o que dá o aviso claro ANTES de tentar salvar.
+
+// ====== TROCA DE SKU (16/12/2026) ======
+// A troca roda no servidor (função trocar-sku), tudo ou nada. No Hub de Importação vale daqui para frente:
+// cadastro, pedidos, estoque futuro, vínculos e aprendizado do packing list passam para o SKU novo;
+// itens de contêiner, NF-e e documentos já feitos ficam como vieram no packing list, e a anotação
+// (tabela sku_trocas) faz o SKU antigo deles ser reconhecido como o novo.
+let SKU_TROCAS = null;
+async function garantirTrocasSku(forcar){
+  if (SKU_TROCAS && !forcar) return SKU_TROCAS;
+  const { data, error } = await db.from("sku_trocas").select("sku_antigo,sku_novo,em").eq("trocou_imp", true).order("em");
+  SKU_TROCAS = error ? (SKU_TROCAS || []) : (data || []);
+  return SKU_TROCAS;
+}
+function skuAtualImp(s){
+  if (!s || !SKU_TROCAS || !SKU_TROCAS.length) return s;
+  let atual = s, quando = "";
+  for (let i = 0; i < 20; i++){
+    const t = SKU_TROCAS.find(x => x.sku_antigo === atual && String(x.em) > quando);
+    if (!t) break;
+    atual = t.sku_novo; quando = String(t.em);
+  }
+  return atual;
+}
+// Só na memória (nada é gravado): item de contêiner com SKU antigo passa a contar como o SKU novo.
+// O SKU como veio no packing list fica em it.sku_packing.
+function aplicarTrocasContainers(lista){
+  (lista || []).forEach(c => (c.imp_container_itens || []).forEach(it => {
+    const atual = skuAtualImp(it.sku);
+    if (atual && atual !== it.sku){ it.sku_packing = it.sku; it.sku = atual; }
+  }));
+  return lista;
+}
+function impTrocaEsc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function impConfirmarTrocaSku(antigo, novo){
+  return new Promise(async (resolve) => {
+    if (/\s/.test(novo)){ toast("O SKU não pode ter espaços.", "error"); resolve(false); return; }
+    let ov = document.getElementById("impTrocaSkuOverlay");
+    if (ov) ov.remove();
+    ov = document.createElement("div");
+    ov.id = "impTrocaSkuOverlay";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px;";
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:540px;width:100%;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3);font-size:13.5px;line-height:1.55;color:#1f2937;">
+      <div style="font-size:17px;font-weight:700;margin-bottom:10px;">Trocar SKU</div>
+      <div style="font-size:15px;margin-bottom:10px;"><b>${impTrocaEsc(antigo)}</b> &nbsp;→&nbsp; <b>${impTrocaEsc(novo)}</b></div>
+      <div id="impTrocaCorpo">Verificando o Hub de Precificação…</div>
+      <div id="impTrocaErro" style="color:#b91c1c;margin-top:10px;min-height:18px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+        <button type="button" id="impTrocaCancelar" style="padding:9px 16px;border-radius:8px;border:1px solid #d1d5db;background:#fff;cursor:pointer;">Cancelar</button>
+        <button type="button" id="impTrocaOk" disabled style="padding:9px 16px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;">Confirmar troca</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    const btOk = ov.querySelector("#impTrocaOk"), btCancel = ov.querySelector("#impTrocaCancelar");
+    btCancel.onclick = () => { ov.remove(); resolve(false); };
+
+    let existePrec = false;
+    const r = await db.from("produtos").select("sku").eq("sku", antigo).maybeSingle();
+    if (r.error){ ov.querySelector("#impTrocaCorpo").textContent = "Não consegui consultar o Hub de Precificação. Tente de novo em instantes."; return; }
+    existePrec = !!r.data;
+    const minusc = novo !== novo.toUpperCase() ? `<div style="margin-top:8px;color:#b45309;">⚠️ O SKU novo tem letras minúsculas. Confira se é isso mesmo.</div>` : "";
+    const blocoPrec = existePrec
+      ? `<div style="margin-top:12px;padding:10px 12px;border:1px solid #e5e7eb;border-radius:8px;"><b>Trocar também no Hub de Precificação e no STOKBOX?</b>
+           <div style="margin-top:6px;display:flex;gap:18px;"><label style="cursor:pointer;"><input type="radio" name="impTrocaPrec" value="sim"> Sim</label><label style="cursor:pointer;"><input type="radio" name="impTrocaPrec" value="nao"> Não</label></div>
+           <div style="margin-top:6px;font-size:12px;color:#6b7280;">Se trocar lá: preços, custos, CMV, histórico, estoque e contagens vão junto, e o estoque do Magis5, Mercado Livre e Shopee cai automaticamente no SKU novo.<br>Se não trocar: o vínculo entre os sistemas é mantido do mesmo jeito.</div></div>`
+      : `<div style="margin-top:10px;font-size:12px;color:#6b7280;">Este SKU não existe no Hub de Precificação: só os vínculos são atualizados.</div>`;
+    ov.querySelector("#impTrocaCorpo").innerHTML =
+      `<div>Passam para o SKU novo: cadastro, pedidos, estoque futuro, vínculos e o aprendizado do packing list.</div>
+       <div style="margin-top:6px;">Ficam como vieram no packing list: itens de contêiner, NF-e e documentos já feitos. Eles continuam contando para o produto pelo SKU novo.</div>
+       ${minusc}${blocoPrec}<div style="margin-top:10px;font-size:12px;color:#6b7280;">A troca é feita de uma vez: se algo der errado, nada é trocado.</div>`;
+    if (existePrec) ov.querySelectorAll('input[name="impTrocaPrec"]').forEach(x => x.addEventListener("change", () => { btOk.disabled = false; }));
+    else btOk.disabled = false;
+
+    btOk.onclick = async () => {
+      let prec = false;
+      if (existePrec){
+        const sel = ov.querySelector('input[name="impTrocaPrec"]:checked');
+        if (!sel){ ov.querySelector("#impTrocaErro").textContent = "Escolha se troca também no Hub de Precificação."; return; }
+        prec = sel.value === "sim";
+      }
+      btOk.disabled = true; btCancel.disabled = true; btOk.textContent = "Trocando… pode levar até 1 minuto";
+      ov.querySelector("#impTrocaErro").textContent = "";
+      let res = null;
+      try {
+        const resp = await fetch(`${SUPABASE_URL}/functions/v1/trocar-sku`, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, "apikey": SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ antigo, novo, prec, imp: true, origem: "importacao", por: (typeof AUTH !== "undefined" && AUTH && AUTH.usuario) || null })
+        });
+        res = await resp.json().catch(() => null);
+      } catch(e){ res = { ok: false, error: "Sem conexão com o servidor" }; }
+      btCancel.disabled = false;
+      if (!res || !res.ok){
+        btOk.disabled = false; btOk.textContent = "Tentar de novo";
+        ov.querySelector("#impTrocaErro").textContent = "Nada foi trocado. " + ((res && res.error) || "Erro desconhecido.");
+        return;
+      }
+      await garantirTrocasSku(true);
+      ov.remove();
+      toast(`SKU trocado: ${antigo} → ${novo}${prec ? " (também no Hub de Precificação e STOKBOX)" : ""}.`, "success");
+      resolve(true);
+    };
+  });
+}
 async function skuJaExiste(sku, ignorarId){
   const { data, error } = await db.from(TABLE_PRODUTOS).select("id").eq("sku", sku);
   if (error) return null;
@@ -5526,6 +5628,11 @@ document.getElementById("btnSalvar").addEventListener("click", async () => {
   const jaExiste = await skuJaExiste(sku, editingId);
   if (jaExiste === null){ setFieldError("sku", "Não consegui confirmar se esse SKU já existe (falha de conexão) — tenta de novo."); return; }
   if (jaExiste){ setFieldError("sku", "Já existe um produto ativo ou inativo com esse SKU."); return; }
+  // Troca de SKU: confirma e troca primeiro (no servidor, tudo ou nada); só depois salva os outros campos
+  if (editingId && skuAntigo && skuAntigo !== sku){
+    const trocou = await impConfirmarTrocaSku(skuAntigo, sku);
+    if (!trocou) return;
+  }
   const empresaArr = [
     ...(document.getElementById("f_empresa_logbox").checked ? ["LOGBOX"] : []),
     ...(document.getElementById("f_empresa_mti").checked ? ["MTI"] : [])
@@ -5564,7 +5671,7 @@ document.getElementById("btnSalvar").addEventListener("click", async () => {
   toast(editingId ? "Produto atualizado." : "Produto cadastrado.");
   // Correção (item 8 da revisão): SKU continua editável, mas se mudou, propaga a troca pra todos os
   // lugares que referenciam o SKU antigo como texto solto, pra nada ficar desvinculado.
-  if (editingId && skuAntigo && skuAntigo !== sku) await skuPropagarRenomeacao(skuAntigo, sku);
+  // (16/12/2026) a troca de SKU agora é feita antes, pela função trocar-sku — a antiga skuPropagarRenomeacao não é mais usada
   fecharModal();
   await loadProdutos();
 });
@@ -5902,6 +6009,7 @@ async function loadPackingList(fonte){
 
   const { data: contData, error: e2 } = await db.from("imp_containers").select("*, imp_container_itens(*)").eq("fonte", fonte).order("etd", { ascending: true, nullsFirst: false });
   if (e2){ toast("Erro ao carregar contêineres.", "error"); setConn(false); return; }
+  await garantirTrocasSku(); aplicarTrocasContainers(contData);
   setConn(true);
   PL_CONTAINERS[fonte] = contData || [];
 
@@ -8723,6 +8831,7 @@ async function loadDashboard(){
     db.from("imp_estoque_link").select("sku_hub")
   ]);
   if (contRes.error){ toast("Erro ao carregar painel.", "error"); return; }
+  await garantirTrocasSku(); aplicarTrocasContainers(contRes.data);
   const containers = contRes.data || [];
   const cfg = cfgRes.data || CONFIG || {};
   const rmbUsd = Number(cfg.rmb_usd) || 7;
@@ -8878,6 +8987,7 @@ async function loadDashboardAnalitico(){
     db.from(TABLE_PRODUTOS).select("sku,marca")
   ]);
   if (contRes.error){ toast("Erro ao carregar painel analítico.", "error"); return; }
+  await garantirTrocasSku(); aplicarTrocasContainers(contRes.data);
   const containers = contRes.data || [];
   const cfg = cfgRes.data || CONFIG || {};
   const rmbUsd = Number(cfg.rmb_usd) || 7;
@@ -9448,6 +9558,7 @@ async function finGarantirContainers(forcar){
     .neq("fonte", "mti")
     .or("status_embarque.eq.desembaraco,chegou_em.not.is.null");
   if (error){ toast("Erro ao carregar contêineres.", "error"); FIN_CONTAINERS = FIN_CONTAINERS || []; return FIN_CONTAINERS; }
+  await garantirTrocasSku(); aplicarTrocasContainers(data);
   // ordena pela data de chegada (ainda não chegados sempre no topo); em caso de empate na data
   // (ou ambos ainda não chegados), desempata pelo número do contêiner em ordem DECRESCENTE
   // (número maior primeiro) — pedido de Wissam, 13ª rodada
