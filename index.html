@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js"></script>
 <style>
@@ -1084,9 +1084,33 @@
           </div>
           <div style="font-size:12px; color:var(--text-faint); margin-top:8px;">Previsão = (previsão de câmbio + frete do card em R$ + capatazia) × %. Mudar o % padrão vale só para contêineres criados depois; os que já existem mantêm o % deles. A capatazia vale para todas as previsões ainda em aberto.</div>
         </fieldset>
+        <fieldset style="margin:16px 0 0;">
+          <legend>Despesas de importação na Precificação de lotes</legend>
+          <div class="field-grid cols-3">
+            <div class="field"><label>% de despesas sobre o VMLD</label><input type="text" inputmode="decimal" id="cfg_desp_perc" class="mono-field"></div>
+            <div class="field" style="grid-column: span 2;"><label>Média real dos contêineres fechados</label><div id="cfgDespMedia" style="font-size:13px; padding-top:8px;">Calculando…</div></div>
+          </div>
+          <div style="font-size:12px; color:var(--text-faint); margin-top:8px;">Despesas = tudo que não é imposto nem frete marítimo (agente, despachante, armazenagem, transporte até o galpão, despesa fixa etc.). Usado no CMV das Precificações. Só muda quando você salvar.</div>
+        </fieldset>
         <div style="display:flex; justify-content:flex-end; margin-top:14px;">
           <button class="btn btn-primary" onclick="salvarConfig()">💾 Salvar Configurações</button>
         </div>
+      </div>
+      <div class="table-wrap" style="padding:22px; overflow:visible; margin-top:16px;">
+        <fieldset style="margin:0;">
+          <legend>🔎 Conferência dos contêineres</legend>
+          <div style="font-size:12px; color:var(--text-faint); margin-bottom:10px;">Escolha contêineres (ou um período de chegada) e clique em Conferir. O Hub refaz as contas com os dados atuais e compara com o que está gravado. Só mostra — não grava nada (exceto o botão "já conferido").</div>
+          <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
+            <div class="field" style="min-width:240px;"><label>Contêineres (Ctrl/⌘ para vários)</label><select id="confSelect" multiple size="7" style="min-width:240px;"></select></div>
+            <div class="field"><label>ou chegados de</label><input type="date" id="confDe"></div>
+            <div class="field"><label>até</label><input type="date" id="confAte"></div>
+            <div style="display:flex; gap:8px; margin-bottom:6px;">
+              <button class="btn btn-primary" onclick="confRodar()">Conferir</button>
+              <button class="btn btn-ghost" onclick="confLimpar()">Limpar</button>
+            </div>
+          </div>
+          <div id="confResultado" style="margin-top:14px;"></div>
+        </fieldset>
       </div>
       <div class="table-wrap" style="padding:22px; overflow:visible; margin-top:16px;">
         <fieldset style="margin:0;">
@@ -2206,7 +2230,7 @@ const RF_PADRAO = {
 let RF = JSON.parse(JSON.stringify(RF_PADRAO));
 let _rfPromise = null;
 function rfNum(v, d){ const n = parseFloat(v); return isNaN(n) ? d : n; }
-function rfGarantir(){ if (!_rfPromise) _rfPromise = rfCarregar(); return _rfPromise; }
+function rfGarantir(){ if (!_rfPromise) _rfPromise = Promise.all([rfCarregar(), garantirConfig()]).then(r => r[0]); return _rfPromise; }
 async function rfCarregar(){
   try {
     const { data, error } = await db.from("imp_regras_fiscais").select("*").limit(1).maybeSingle();
@@ -2250,7 +2274,7 @@ function calcCMV(rmb, categ, cenario, cotRmb, cotUsd, ii_p, ipi_p, al, icms_p){
   const ibs = baseCbsIbs * (al.ibs/100);
   const bcIcms = vmld + ii + ipi + cbs + ibs + afrmm;
   const icms = icms_p > 0 ? (bcIcms/(1-icms_p/100)) * (icms_p/100) : 0;
-  const desp = vmld * .10;
+  const desp = vmld * (despPercPrecificacao() / 100); // Pacote 5: % vem de Configurações (padrão 10%)
   const cmv = vmld + ii + afrmm + desp;
   return { vmle, vmld, fp, afrmm, ii, ipi, pis:0, cof:0, cofExc:0, cbs, ibs, icms, desp, cmv, baseCbsIbs, bcIcms };
 }
@@ -2513,6 +2537,147 @@ async function garantirConfig(){
   return CONFIG;
 }
 
+
+/* ===== Pacote 5 (17/12/2026): % de despesas, alerta do Real IMP+Desp. e Conferência ===== */
+function despPercPrecificacao(){
+  const v = CONFIG ? Number(CONFIG.despesas_perc_precificacao) : NaN;
+  return (isFinite(v) && v >= 0 && v <= 100) ? v : 10;
+}
+// Real IMP+Desp. que o "Lançar Fechamento" gravaria hoje (mesma conta do botão)
+function realImpCalculado(f){
+  if (!f || !((Number(f.vmld) || 0) > 0)) return null;
+  const c = fechComputar(f);
+  return round2((c.totalImpostos||0) + (c.totalDespesas||0) + (Number(f.frete)||0) + (Number(f.capatazia)||0));
+}
+// Despesas (sem impostos, sem AFRMM e sem frete marítimo) em % do VMLD — mesma base do % da Precificação
+function despesasPercFechamento(f){
+  if (!f || !((Number(f.vmld) || 0) > 0)) return null;
+  const c = fechComputar(f);
+  return ((c.totalDespesas || 0) - (Number(f.afrmm) || 0)) / Number(f.vmld) * 100;
+}
+// Alerta: o Real IMP+Desp. gravado não bate com o Fechamento atual (tolerância R$ 1)
+function realImpAlerta(c, f){
+  if (!c || c.real_imp_despesas === null || c.real_imp_despesas === undefined || c.real_imp_despesas === "") return null;
+  const calc = realImpCalculado(f);
+  if (calc === null) return null;
+  const dif = round2(Number(c.real_imp_despesas) - calc);
+  if (Math.abs(dif) <= 1) return null;
+  const conferido = c.real_imp_conferido_dif !== null && c.real_imp_conferido_dif !== undefined && Math.abs(Number(c.real_imp_conferido_dif) - dif) < 0.01;
+  return { dif, calc, gravado: Number(c.real_imp_despesas), conferido };
+}
+window.realImpMarcarConferido = async function(containerId, dif, recarregar){
+  const por = (typeof AUTH !== "undefined" && AUTH && AUTH.usuario) || null;
+  const { error } = await db.from("imp_containers").update({ real_imp_conferido_dif: dif, real_imp_conferido_em: new Date().toISOString(), real_imp_conferido_por: por }).eq("id", containerId);
+  if (error){ toast("Não consegui marcar como conferido.", "error"); return; }
+  [typeof PC_CONTAINERS !== "undefined" ? PC_CONTAINERS : [], typeof FIN_CONTAINERS !== "undefined" ? (FIN_CONTAINERS || []) : []].forEach(lista => {
+    const x = (lista || []).find(k => String(k.id) === String(containerId));
+    if (x) x.real_imp_conferido_dif = dif;
+  });
+  toast("Marcado como conferido.");
+  if (recarregar === "pc" && typeof renderPrevisaoCustos === "function") renderPrevisaoCustos();
+  if (recarregar === "fech" && typeof fechRender === "function") fechRender();
+  if (recarregar === "conf") confRodar();
+};
+async function cfgCarregarMediaDespesas(){
+  const el = document.getElementById("cfgDespMedia");
+  if (!el) return;
+  const [fr, cr] = await Promise.all([
+    db.from("imp_fechamento_container").select("*"),
+    db.from("imp_containers").select("id,nome")
+  ]);
+  if (fr.error || cr.error){ el.innerHTML = `<span style="color:#b91c1c;">Não consegui calcular a média.</span>`; return; }
+  const lista = (fr.data || []).map(f => despesasPercFechamento(f)).filter(p => p !== null);
+  if (!lista.length){ el.textContent = "Nenhum contêiner fechado ainda."; return; }
+  const media = lista.reduce((s, p) => s + p, 0) / lista.length;
+  const min = Math.min(...lista), max = Math.max(...lista);
+  el.innerHTML = `<b>${fmtN(media, 2)}%</b> em ${lista.length} contêineres (de ${fmtN(min, 1)}% a ${fmtN(max, 1)}%) &nbsp; <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cfg_desp_perc').value='${fmtN(media, 2)}'; toast('Média colocada no campo. Clique em Salvar Configurações para valer.');">usar média</button>`;
+}
+async function confPrepararSeletor(){
+  const sel = document.getElementById("confSelect");
+  if (!sel) return;
+  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,chegou_em").order("chegou_em", { ascending: false, nullsFirst: false });
+  if (error){ sel.innerHTML = ""; return; }
+  sel.innerHTML = (data || []).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nome)}${c.fonte === "mti" ? " (MTI)" : ""}${c.chegou_em ? " — chegou " + fmtDate(String(c.chegou_em).slice(0, 10)) : ""}</option>`).join("");
+}
+window.confLimpar = function(){
+  const sel = document.getElementById("confSelect"); if (sel) Array.from(sel.options).forEach(o => o.selected = false);
+  ["confDe","confAte"].forEach(id => { const e = document.getElementById(id); if (e) e.value = ""; });
+  const r = document.getElementById("confResultado"); if (r) r.innerHTML = "";
+};
+window.confRodar = async function(){
+  const out = document.getElementById("confResultado");
+  if (!out) return;
+  const sel = document.getElementById("confSelect");
+  const ids = sel ? Array.from(sel.selectedOptions).map(o => o.value) : [];
+  const de = document.getElementById("confDe").value, ate = document.getElementById("confAte").value;
+  if (!ids.length && !de && !ate){ out.innerHTML = `<div style="color:#b45309;">Escolha pelo menos um contêiner ou um período.</div>`; return; }
+  out.innerHTML = `<div class="empty-state">Conferindo…</div>`;
+  await garantirConfig();
+  let q = db.from("imp_containers").select("*");
+  if (ids.length) q = q.in("id", ids);
+  else { if (de) q = q.gte("chegou_em", de + "T00:00:00-03:00"); if (ate) q = q.lte("chegou_em", ate + "T23:59:59-03:00"); }
+  const { data: conts, error: e1 } = await q;
+  if (e1){ out.innerHTML = `<div style="color:#b91c1c;">Erro ao carregar os contêineres.</div>`; return; }
+  const lista = (conts || []).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
+  if (!lista.length){ out.innerHTML = `<div style="color:var(--text-faint);">Nenhum contêiner nesse filtro.</div>`; return; }
+  const cid = lista.map(c => c.id);
+  const [fr, ar] = await Promise.all([
+    db.from("imp_fechamento_container").select("*").in("container_id", cid),
+    db.from("imp_nfe_apoio").select("container_id,vmld_total,frete_total,capatazia_total").in("container_id", cid)
+  ]);
+  if (fr.error || ar.error){ out.innerHTML = `<div style="color:#b91c1c;">Erro ao carregar Fechamento / Apoio NF-e.</div>`; return; }
+  const fech = {}; (fr.data || []).forEach(f => { fech[String(f.container_id)] = f; });
+  const apoio = {}; (ar.data || []).forEach(a => { apoio[String(a.container_id)] = a; });
+  const ok = `<span style="color:#166534;">✅</span>`;
+  const nd = `<span style="color:var(--text-faint);">—</span>`;
+  const percs = [];
+  const linhas = lista.map(c => {
+    const f = fech[String(c.id)], a = apoio[String(c.id)];
+    // 1) Real IMP+Desp. lançado × Fechamento atual
+    let realHtml = nd;
+    const calc = realImpCalculado(f);
+    if (calc !== null){
+      if (c.real_imp_despesas === null || c.real_imp_despesas === undefined || c.real_imp_despesas === "") realHtml = `<span style="color:var(--text-faint);">não lançado (Fechamento: R$ ${fmtN(calc, 2)})</span>`;
+      else {
+        const al = realImpAlerta(c, f);
+        if (!al) realHtml = ok;
+        else if (al.conferido) realHtml = `<span style="color:#166534;" title="Diferença de R$ ${fmtN(al.dif, 2)} já marcada como conferida">✔ conferido</span>`;
+        else realHtml = `<span style="color:#b45309;">⚠ R$ ${fmtN(Math.abs(al.dif), 2)} ${al.dif < 0 ? "a menos" : "a mais"} lançado</span><br><span style="font-size:11px; color:var(--text-faint);">lançado ${fmtN(al.gravado, 2)} · Fechamento ${fmtN(al.calc, 2)}</span> <button class="btn btn-ghost btn-sm" onclick="realImpMarcarConferido('${escJsStr(String(c.id))}', ${al.dif}, 'conf')">já conferido</button>`;
+      }
+    }
+    // 2) Frete do card × frete da DUIMP (Apoio NF-e em R$ ÷ dólar da DUIMP)
+    let freteHtml = nd;
+    const dol = Number(c.dolar_duimp) || 0;
+    if (a && Number(a.frete_total) > 0 && dol > 0){
+      const freteDuimp = round2(Number(a.frete_total) / dol);
+      if (c.valor_frete_usd === null || c.valor_frete_usd === undefined || c.valor_frete_usd === "") freteHtml = `<span style="color:var(--text-faint);">card vazio · DUIMP US$ ${fmtN(freteDuimp, 2)}</span>`;
+      else {
+        const d = round2(Number(c.valor_frete_usd) - freteDuimp);
+        freteHtml = Math.abs(d) <= 1 ? ok : `<span style="color:#b45309;">⚠ card US$ ${fmtN(c.valor_frete_usd, 2)} × DUIMP US$ ${fmtN(freteDuimp, 2)}</span>`;
+      }
+    }
+    // 3) Custo Produto do Hub (VMLD − Frete − Capatazia) × VMLE da DUIMP (VMLD − Frete)
+    let custoHtml = nd;
+    if (f && Number(f.vmld) > 0 && a && Number(a.vmld_total) > 0){
+      const custoHub = round2(Number(f.vmld) - (Number(f.frete) || 0) - (Number(f.capatazia) || 0));
+      const vmle = round2(Number(a.vmld_total) - (Number(a.frete_total) || 0));
+      const d = round2(custoHub - vmle);
+      const cap = Number(f.capatazia) || 0;
+      custoHtml = Math.abs(d) <= 1 ? ok : `<span style="color:#b45309;">⚠ R$ ${fmtN(Math.abs(d), 2)} ${d < 0 ? "abaixo" : "acima"} da DUIMP</span>${cap > 0 && Math.abs(Math.abs(d) - cap) <= 1 ? `<br><span style="font-size:11px; color:var(--text-faint);">= capatazia (aguardando o despachante)</span>` : ""}`;
+    }
+    // 4) Despesas reais em % do VMLD
+    const p = despesasPercFechamento(f);
+    if (p !== null) percs.push(p);
+    const pHtml = p === null ? nd : `${fmtN(p, 1)}%`;
+    return `<tr><td style="font-weight:700; padding:8px;">${escapeHtml(c.nome)}</td><td style="padding:8px;">${realHtml}</td><td style="padding:8px;">${freteHtml}</td><td style="padding:8px;">${custoHtml}</td><td class="num" style="padding:8px;">${pHtml}</td></tr>`;
+  }).join("");
+  const media = percs.length ? percs.reduce((s, x) => s + x, 0) / percs.length : null;
+  out.innerHTML = `<div class="table-wrap" style="overflow:auto;"><table class="data-table" style="width:100%;">
+    <thead><tr><th>Contêiner</th><th>Real IMP+Desp. lançado × Fechamento</th><th>Frete card × DUIMP</th><th>Custo Produto × DUIMP</th><th style="text-align:right;">Despesas reais (% VMLD)</th></tr></thead>
+    <tbody>${linhas}</tbody></table></div>
+    <div style="margin-top:10px; font-size:13px;">${media !== null ? `Média das despesas nos contêineres conferidos: <b>${fmtN(media, 2)}%</b> · usado hoje na Precificação: <b>${fmtN(despPercPrecificacao(), 2)}%</b>` : "Nenhum dos contêineres escolhidos tem Fechamento com VMLD."}</div>
+    <div style="margin-top:4px; font-size:11px; color:var(--text-faint);">"—" = falta dado para conferir (sem Fechamento, sem Apoio NF-e ou sem dólar da DUIMP).</div>`;
+};
 async function loadConfig(){
   const { data, error } = await db.from("imp_config").select("*").limit(1).maybeSingle();
   if (error){ setConn(false); toast("Erro ao carregar configurações.", "error"); return; }
@@ -2524,6 +2689,9 @@ async function loadConfig(){
   document.getElementById("cfg_cenario").value = CONFIG.cenario || "medio";
   document.getElementById("cfg_perc_imp_desp").value = (CONFIG.perc_imp_despesas_padrao ?? 90);
   document.getElementById("cfg_capatazia_prev").value = fmtN(CONFIG.capatazia_prev ?? 850, 2);
+  document.getElementById("cfg_desp_perc").value = fmtN(CONFIG.despesas_perc_precificacao ?? 10, 2);
+  cfgCarregarMediaDespesas();
+  confPrepararSeletor();
   renderTagList("cfg_marcas_list", CONFIG.marcas || [], "marcas");
   renderTagList("cfg_responsaveis_list", CONFIG.responsaveis || [], "responsaveis");
   renderTagList("cfg_agentes_list", CONFIG.agentes_carga || [], "agentes_carga");
@@ -2655,6 +2823,8 @@ window.salvarConfig = async function(){
   const perc_imp_despesas_padrao = parseNum(document.getElementById("cfg_perc_imp_desp").value);
   const capatazia_prev = parseNum(document.getElementById("cfg_capatazia_prev").value);
   if (perc_imp_despesas_padrao === null || perc_imp_despesas_padrao < 0 || capatazia_prev === null || capatazia_prev < 0){ toast("Preencha o % padrão e a capatazia corretamente.", "error"); return; }
+  const despesas_perc_precificacao = parseNum(document.getElementById("cfg_desp_perc").value);
+  if (despesas_perc_precificacao === null || despesas_perc_precificacao < 0 || despesas_perc_precificacao > 100){ toast("Preencha o % de despesas da Precificação (0 a 100).", "error"); return; }
 
   const historicoMudou = cenario !== CONFIG.cenario || rmb_usd !== Number(CONFIG.rmb_usd) || usd_brl !== Number(CONFIG.usd_brl);
   const historico = CONFIG.historico || [];
@@ -2662,7 +2832,7 @@ window.salvarConfig = async function(){
     historico.unshift({ data: new Date().toISOString(), cenario, rmb_usd, usd_brl });
   }
 
-  const payload = { rmb_usd, usd_brl, cenario, historico, perc_imp_despesas_padrao, capatazia_prev };
+  const payload = { rmb_usd, usd_brl, cenario, historico, perc_imp_despesas_padrao, capatazia_prev, despesas_perc_precificacao };
   const { error } = await db.from("imp_config").update(payload).eq("id", CONFIG.id);
   if (error){ toast("Erro ao salvar configurações.", "error"); return; }
   toast("Configurações salvas.");
@@ -2786,7 +2956,7 @@ function renderNCMs(){
       <td class="num mono">${n.parametro_usd_kg === null || n.parametro_usd_kg === undefined || n.parametro_usd_kg === "" ? "—" : fmtN(n.parametro_usd_kg)}</td>
       <td class="actions-cell">
         <button class="btn-icon" title="Editar" onclick="abrirEditarNCM('${n.id}')">✎</button>
-        <button class="btn-icon" title="Excluir" onclick="confirmarExcluirNCM('${n.id}','${escapeHtml(n.ncm)}')">🗑</button>
+        <button class="btn-icon" title="Excluir" onclick="confirmarExcluirNCM('${n.id}','${escJsStr(escapeHtml(n.ncm))}')">🗑</button>
       </td>
     </tr>
   `; }).join("");
@@ -3047,7 +3217,7 @@ async function loadPrevisaoCustos(){
   const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox");
   if (error){ toast("Erro ao carregar previsão de custos.", "error"); return; }
   PC_CONTAINERS = data || [];
-  const { data: fechData, error: eFech } = await db.from("imp_fechamento_container").select("container_id,vmld,frete,capatazia");
+  const { data: fechData, error: eFech } = await db.from("imp_fechamento_container").select("*");
   if (eFech){ toast("Erro ao carregar Fechamentos lançados — Previsão Câmbio pode não travar certo.", "error"); PC_FECHAMENTOS = {}; }
   else {
     PC_FECHAMENTOS = {};
@@ -3057,7 +3227,8 @@ async function loadPrevisaoCustos(){
 }
 function pcCustoProdutoLancado(c){
   const f = PC_FECHAMENTOS[String(c.id)];
-  if (!f) return null;
+  // Pacote 5: só trava quando o Apoio NF-e já tem valor (VMLD > 0); antes disso segue a estimativa (nunca R$ 0,00)
+  if (!f || !((Number(f.vmld) || 0) > 0)) return null;
   return round2((Number(f.vmld)||0) - (Number(f.frete)||0) - (Number(f.capatazia)||0));
 }
 function pcStatusLabel(c){
@@ -3235,7 +3406,7 @@ function renderPrevisaoCustos(){
           ? `<span class="pc-calc-chip pc-editavel" title="${escapeHtml(impTitulo)}" onclick="pcEditarCampo('${c.id}','prev_imp_despesas_manual',${impDesp})">${fmtN(impDesp, 2)}</span>${impInfo.manual ? `<span class="pc-manual-tag">✎ manual</span>` : ""}${impInfo.semFrete ? `<span class="pc-semfrete-tag" title="${c.valor_frete_usd > 0 ? "Falta a cotação (Estim. Dólar) para converter o frete" : "Preencha o frete no card do contêiner"}">⚠ SEM FRETE</span>` : ""}`
           : `<span class="pc-editavel" style="color:var(--text-faint);" title="Clique para editar" onclick="pcEditarCampo('${c.id}','prev_imp_despesas_manual',null)">—</span>`}</td>
         <td class="num" id="pcCell_real_imp_despesas_${c.id}">${temReal1
-          ? `<span class="pc-calc-chip pc-travado" title="Travado — Real IMP+Despesas já lançado">${fmtN(c.real_imp_despesas, 2)}</span>`
+          ? `<span class="pc-calc-chip pc-travado" title="Travado — Real IMP+Despesas já lançado">${fmtN(c.real_imp_despesas, 2)}</span>${(() => { const al = realImpAlerta(c, PC_FECHAMENTOS[String(c.id)]); return (al && !al.conferido) ? `<div style="margin-top:4px; font-size:11px; color:#b45309; white-space:normal;" title="Lançado ${fmtN(al.gravado, 2)} · Fechamento atual ${fmtN(al.calc, 2)}">⚠ diferente do Fechamento (R$ ${fmtN(Math.abs(al.dif), 2)}) <button class="btn btn-ghost btn-sm" style="padding:1px 6px; font-size:11px;" onclick="realImpMarcarConferido('${escJsStr(String(c.id))}', ${al.dif}, 'pc')">já conferido</button></div>` : ""; })()}`
           : `<input type="text" inputmode="decimal" class="mono-field pc-input real-field" style="width:100px;" placeholder="NÃO PAGO" value="" onchange="pcSalvarCampo('${c.id}','real_imp_despesas', this.value)">`}</td>
         <td class="num" id="pcCell_prev_cambio_manual_${c.id}">${travadoInfo !== null
           ? `<span class="pc-calc-chip pc-travado" title="${escapeHtml(travadoInfo.motivo)}">${travadoInfo.valor !== null ? fmtN(travadoInfo.valor, 2) : "—"}</span>`
@@ -3438,7 +3609,7 @@ function renderLotes(){
         </div>
       </div>
       <div style="display:flex; justify-content:flex-end; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
-        <button class="btn-icon" title="Excluir lote" onclick="confirmarExcluirLote('${l.id}','${escapeHtml(l.nome)}')">🗑</button>
+        <button class="btn-icon" title="Excluir lote" onclick="confirmarExcluirLote('${l.id}','${escJsStr(escapeHtml(l.nome))}')">🗑</button>
       </div>
     </div>
   `).join("");
@@ -3606,7 +3777,7 @@ function renderProdutosLote(){
         <div class="prc-margens">${badges || '<span style="color:var(--text-faint); font-size:11.5px;">sem preço lançado</span>'}</div>
         <div class="actions-cell" onclick="event.stopPropagation()">
           <button class="btn-icon" title="Editar" onclick="abrirEditarProdutoLote('${p.id}')">✎</button>
-          <button class="btn-icon" title="Remover" onclick="confirmarRemoverProdutoLote('${p.id}','${escapeHtml(p.nome)}')">🗑</button>
+          <button class="btn-icon" title="Remover" onclick="confirmarRemoverProdutoLote('${p.id}','${escJsStr(escapeHtml(p.nome))}')">🗑</button>
         </div>
       </div>
     `;
@@ -4261,7 +4432,7 @@ function renderPedidos(){
       <td onclick="event.stopPropagation()"><input type="date" class="ped-data-inline" value="${dataInputValue(p.data_envio)}" onchange="pedidoDataInline('${p.id}','data_envio',this.value)"></td>
       <td onclick="event.stopPropagation()"><input type="date" class="ped-data-inline" value="${dataInputValue(p.data_entrega)}" onchange="pedidoDataInline('${p.id}','data_entrega',this.value)"></td>
       <td class="actions-cell" onclick="event.stopPropagation()">
-        <button class="btn-icon" title="Excluir" onclick="confirmarExcluirPedido('${p.id}','${escapeHtml(p.nome)}')">🗑</button>
+        <button class="btn-icon" title="Excluir" onclick="confirmarExcluirPedido('${p.id}','${escJsStr(escapeHtml(p.nome))}')">🗑</button>
       </td>
     </tr>
   `;
@@ -4924,7 +5095,7 @@ function renderEstoqueFuturo(){
       cols += `<td class="ef-final ${ruptureClass} ${lockedClass}">${row.locked ? "🔒 " : ""}${fmtN(row.final,0)}</td>`;
     });
     const inicialCell = !linkado
-      ? `<span class="ef-inicial-pendente" onclick="efAbrirVincularSku('${escapeHtml(g.sku)}')" title="Clique pra vincular com o SKU do STOKBOX">⚠ vincular</span>`
+      ? `<span class="ef-inicial-pendente" onclick="efAbrirVincularSku('${escJsStr(escapeHtml(g.sku))}')" title="Clique pra vincular com o SKU do STOKBOX">⚠ vincular</span>`
       : EF_ESTOQUE_SEM_HISTORICO[g.sku]
         ? `<span class="ef-inicial-pendente" title="Vinculado, mas o STOKBOX ainda não tem nenhuma leitura de saldo pra esse SKU">⚠ sem histórico</span>`
         : fmtN(EF_ESTOQUE[g.sku]||0,0);
@@ -5370,7 +5541,7 @@ function renderTableProdutos(){
       <td class="actions-cell" onclick="event.stopPropagation()">
         <button class="btn-icon" title="Editar" onclick="abrirEdicao('${p.id}')">✎</button>
         <button class="btn-icon" title="Duplicar" onclick="abrirDuplicar('${p.id}')">⧉</button>
-        ${p.ativo ? `<button class="btn-icon" title="Desativar" onclick="confirmarDesativar('${p.id}','${escapeHtml(p.sku)}')">🗑</button>` : `<button class="btn-icon" title="Reativar" onclick="reativarProduto('${p.id}')">↺</button>`}
+        ${p.ativo ? `<button class="btn-icon" title="Desativar" onclick="confirmarDesativar('${p.id}','${escJsStr(escapeHtml(p.sku))}')">🗑</button>` : `<button class="btn-icon" title="Reativar" onclick="reativarProduto('${p.id}')">↺</button>`}
       </td>
     </tr>
   `).join("");
@@ -6724,7 +6895,7 @@ async function blCarregarPdfJs(){
 async function blExtrairTextoPdf(file){
   await blCarregarPdfJs();
   const buf = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
   const textoPaginas = [];
   for (let p = 1; p <= pdf.numPages; p++){
     const page = await pdf.getPage(p);
@@ -7735,7 +7906,7 @@ function duimpParseTexto(texto){
 }
 async function duimpTextoPdfBuffer(buf){
   await blCarregarPdfJs();
-  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
   const out = [];
   const n = Math.min(pdf.numPages, 3);
   for (let p = 1; p <= n; p++){
@@ -7840,7 +8011,7 @@ function duimpRenderConf(){
   } else if (r.origem === "VMLD"){
     banner = `<div style="margin-bottom:14px; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px;">⚠ Não achei "TX DOLAR" no PDF. Calculei pelo VMLD (R$ ÷ US$) = <b>${fmtN(r.calc, 4)}</b>. Confira antes de confirmar.</div>`;
   } else {
-    banner = `<div style="margin-bottom:14px; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px;">⚠ Não consegui ler o dólar neste PDF${r.erro ? " (" + escapeHtml(r.erro) + ")" : ""}. Digite o valor da "TX DOLAR" da DUIMP.</div>`;
+    banner = `<div style="margin-bottom:14px; font-size:13px; color:#991b1b; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:9px 12px;">⛔ Não encontrei o dólar ("TX DOLAR") nem o VMLD nesta DUIMP${r.erro ? " (" + escapeHtml(r.erro) + ")" : ""}. Confira se o arquivo é mesmo a DUIMP deste contêiner. Nada foi preenchido — se quiser, digite a "TX DOLAR" manualmente.</div>`;
   }
   let efeito = "";
   if (c){
@@ -8066,7 +8237,7 @@ function nfAchaRotulos(texto){
 async function nfLerPdf(file){
   await blCarregarPdfJs();
   const buf = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
   const bruto = [];
   const nPag = Math.min(pdf.numPages, 3);
   for (let p = 1; p <= nPag; p++){
@@ -8389,30 +8560,56 @@ window.plSalvarDetalhe = async function(){
   PL_DETALHE = null; KB_DETALHE = null;
   await refrescarTelasContainer(fonte);
 };
-window.plConfirmarExcluirContainer = function(){
+window.plConfirmarExcluirContainer = async function(){
+  // Pacote 5: mostra tudo o que será apagado e exige digitar o nome do contêiner (pedido de Wissam, 16/12/2026)
   const state = detalheAtualState();
   if (!state) return;
   const { fonte, containerId } = state;
   const container = PL_CONTAINERS[fonte].find(c => c.id === containerId);
-  pedirConfirmacao("Excluir contêiner", `Excluir "${container?.nome || ""}" e todos os seus itens?`, "Essa ação não pode ser desfeita.", async () => {
-    // o banco já apaga em cascata (FK ON DELETE CASCADE) os itens, o Apoio NF-e e o Fechamento
-    // Container ao excluir o contêiner — só os PDFs no Storage não somem sozinhos, então limpamos a
-    // pasta do contêiner antes de excluir o registro. Se a limpeza do Storage falhar por algum
-    // motivo, segue excluindo o contêiner mesmo assim (não vale travar por causa de um PDF órfão)
-    // (correção, Fase 2 #5)
+  const nome = (container && container.nome) || "";
+  const prefixo = `${fonte}/${containerId}`;
+  const [ap, fe, arqs] = await Promise.all([
+    db.from("imp_nfe_apoio").select("id,n_itens").eq("container_id", containerId).maybeSingle(),
+    db.from("imp_fechamento_container").select("id").eq("container_id", containerId).maybeSingle(),
+    db.storage.from("container-docs").list(prefixo, { limit: 1000 }).catch(() => ({ data: null }))
+  ]);
+  const nItens = (container && container.imp_container_itens) ? container.imp_container_itens.length : 0;
+  const nPdfs = ((arqs && arqs.data) || []).filter(a => a.name).length;
+  const linhas = [
+    `${nItens} ${nItens === 1 ? "item" : "itens"} do packing list`,
+    ap && ap.data ? `Apoio NF-e (${ap.data.n_itens || 0} itens da NF)` : null,
+    fe && fe.data ? `Fechamento Container` : null,
+    nPdfs ? `${nPdfs} ${nPdfs === 1 ? "documento" : "documentos"} anexado${nPdfs === 1 ? "" : "s"} (DUIMP, NF, BL, invoice, comprovantes…)` : null
+  ].filter(Boolean);
+  abrirOverlayDinamico("plExcluirContainerOverlay", `
+    <div style="padding:18px 24px; border-bottom:1px solid var(--border);"><h2 class="modal-title" style="margin:0; color:#b91c1c;">Excluir contêiner ${escapeHtml(nome)}</h2></div>
+    <div style="padding:18px 24px; font-size:13.5px; line-height:1.6;">
+      <div style="margin-bottom:8px;">Vai ser apagado junto, <b>sem volta</b> (só pelo backup diário do banco):</div>
+      <ul style="margin:0 0 12px 18px;">${linhas.map(l => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
+      <div style="margin-bottom:6px;">Para confirmar, digite o nome do contêiner: <b>${escapeHtml(nome)}</b></div>
+      <input type="text" id="plExcluirNomeDigitado" class="mono-field" autocomplete="off" style="width:100%;" oninput="document.getElementById('plExcluirBtn').disabled = (this.value.trim() !== ${JSON.stringify(nome).replace(/"/g, "&quot;")});">
+    </div>
+    <div style="padding:14px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn btn-ghost" onclick="document.getElementById('plExcluirContainerOverlay')?.remove()">Cancelar</button>
+      <button class="btn" id="plExcluirBtn" disabled style="background:#dc2626; color:#fff; border-color:#dc2626;">Excluir definitivamente</button>
+    </div>`, 520);
+  document.getElementById("plExcluirBtn").onclick = async () => {
+    if (document.getElementById("plExcluirNomeDigitado").value.trim() !== nome) return;
+    document.getElementById("plExcluirBtn").disabled = true;
+    // o banco já apaga em cascata os itens, o Apoio NF-e e o Fechamento; os PDFs do Storage são limpos antes
     try {
-      const prefixo = `${fonte}/${containerId}`;
       const { data: arquivos } = await db.storage.from("container-docs").list(prefixo, { limit: 1000 });
       const caminhos = (arquivos || []).filter(a => a.name).map(a => `${prefixo}/${a.name}`);
       if (caminhos.length) await db.storage.from("container-docs").remove(caminhos);
     } catch (e){ /* best-effort — não bloqueia a exclusão do contêiner */ }
     const { error } = await db.from("imp_containers").delete().eq("id", containerId);
-    if (error){ toast("Erro ao excluir.", "error"); return; }
+    if (error){ toast("Erro ao excluir.", "error"); document.getElementById("plExcluirBtn").disabled = false; return; }
     toast("Contêiner excluído.");
+    document.getElementById("plExcluirContainerOverlay")?.remove();
     document.getElementById("plDetalheOverlay")?.remove();
     PL_DETALHE = null; KB_DETALHE = null;
     await refrescarTelasContainer(fonte);
-  });
+  };
 };
 
 /* ---------- Adicionar item manualmente a um contêiner ---------- */
@@ -9016,7 +9213,7 @@ function renderDashboardAnalitico(d){
   const custosPorCbm = [];
   logboxTodos.forEach(c => {
     const f = fechMap[String(c.id)];
-    if (!f) return;
+    if (!f || !((Number(f.vmld) || 0) > 0)) return;
     const custoProduto = round2((Number(f.vmld) || 0) - (Number(f.frete) || 0) - (Number(f.capatazia) || 0));
     const despesas = (c.real_imp_despesas !== null && c.real_imp_despesas !== undefined && c.real_imp_despesas !== "") ? Number(c.real_imp_despesas) : 0;
     const cbm = (c.imp_container_itens || []).reduce((s, it) => s + (Number(it.cbm_total) || 0), 0);
@@ -9255,7 +9452,7 @@ async function loadPainelGeral(){
 
   const custoProdutoLancado = c => {
     const f = fechMap[String(c.id)];
-    if (!f) return null;
+    if (!f || !((Number(f.vmld) || 0) > 0)) return null; // Pacote 5: mesma regra da Previsão dos Custos
     return round2((Number(f.vmld) || 0) - (Number(f.frete) || 0) - (Number(f.capatazia) || 0));
   };
   const previsaoCambio = c => {
@@ -10441,7 +10638,7 @@ function nfeCardCampoNumAliq(idx, label, campo, decimals){
   const it = NFE_MERGED[idx];
   const raw = Number(it[campo]) || 0;
   const suspeita = nfeAliquotaSuspeita(raw) && !nfeAliquotaConfirmada(it, campo);
-  const avisoBtn = suspeita ? `<button type="button" class="btn-icon" style="width:18px; height:18px; padding:0; margin-left:4px; color:#d97706;" title="Alíquota fora do normal — clique pra conferir" onclick="event.stopPropagation(); nfeAbrirAvisoAliquota(${idx}, '${campo}', '${escapeHtml(label)}')">⚠</button>` : "";
+  const avisoBtn = suspeita ? `<button type="button" class="btn-icon" style="width:18px; height:18px; padding:0; margin-left:4px; color:#d97706;" title="Alíquota fora do normal — clique pra conferir" onclick="event.stopPropagation(); nfeAbrirAvisoAliquota(${idx}, '${campo}', '${escJsStr(escapeHtml(label))}')">⚠</button>` : "";
   return `<div class="fin-card-field"><label>${label}${avisoBtn}</label><input type="text" inputmode="decimal" value="${fmtN(raw*100, decimals===undefined?2:decimals)}" onchange="nfeEditarItem(${idx},'${campo}', this.value, true)"></div>`;
 }
 function nfeCardCampoTxt(idx, label, campo, valor, wide){
@@ -10774,6 +10971,9 @@ function fechRender(){
   if (!el || !FECH_DATA) return;
   const c = fechComputar(FECH_DATA);
   const d = FECH_DATA;
+  const _contFech = (typeof FIN_CONTAINERS !== "undefined" && FIN_CONTAINERS) ? FIN_CONTAINERS.find(x => String(x.id) === String(FECH_CONTAINER_ID)) : null;
+  const _alFech = realImpAlerta(_contFech, FECH_DATA);
+  const _avisoFech = (_alFech && !_alFech.conferido) ? `<div style="margin-bottom:12px; font-size:13px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px;">⚠ O Real IMP+Desp. lançado (R$ ${fmtN(_alFech.gravado, 2)}) está diferente deste Fechamento (R$ ${fmtN(_alFech.calc, 2)}) — diferença de R$ ${fmtN(Math.abs(_alFech.dif), 2)}. Clique em "Lançar Fechamento" para atualizar, ou <button class="btn btn-ghost btn-sm" onclick="realImpMarcarConferido('${escJsStr(String(FECH_CONTAINER_ID))}', ${_alFech.dif}, 'fech')">já conferido</button></div>` : "";
 
   const val = (n) => fmtN(n||0, 2);
   const editInput = (id) => `<input class="fech-input" type="text" inputmode="decimal" value="${val(d[id])}" onchange="fechEditarCampo('${id}', this.value)">`;
@@ -10838,7 +11038,7 @@ function fechRender(){
     ${linha("<b>COFINS (+)</b>", roVal(d.cofins_mais||0), "subtotal")}
   `);
 
-  el.innerHTML = `
+  el.innerHTML = _avisoFech + `
     <div class="fin-kpis">
       <div class="fin-kpi" style="--fin-color:#dc2626;"><div class="fin-kpi-label">Total Impostos</div><div class="fin-kpi-value">${fmtN(c.totalImpostos,0)}</div><div class="fin-kpi-sub">R$ · ICMS + Siscomex</div></div>
       <div class="fin-kpi" style="--fin-color:#d97706;"><div class="fin-kpi-label">Total Despesas</div><div class="fin-kpi-value">${fmtN(c.totalDespesas,0)}</div><div class="fin-kpi-sub">R$ · importação</div></div>
