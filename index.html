@@ -868,6 +868,20 @@
     .pl-item-row.head > div:first-child{ background:var(--surface-alt); }
     .ped-item-row{ min-width:720px; }
   }
+
+.conf-chip{border:1px solid var(--border); background:var(--surface); border-radius:8px; padding:6px 11px; font-size:13px; cursor:pointer; color:var(--text);}
+.conf-chip.on{background:#e8f0fe; border-color:#2563eb; color:#1d4ed8; font-weight:600;}
+.conf-kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin-bottom:12px;}
+.conf-kpi{background:var(--surface-alt); border-radius:10px; padding:12px 14px;}
+.conf-kpi .l{font-size:12px; color:var(--text-muted);} .conf-kpi .v{font-size:22px; font-weight:700;} .conf-kpi .s{font-size:11px; color:var(--text-faint);}
+.conf-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px;}
+.conf-card{border:1px solid var(--border); border-radius:12px; padding:12px 14px; background:var(--surface);}
+.conf-card-top{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;} .conf-card-top span{font-size:12px; color:var(--text-faint);}
+.conf-selo{display:flex; gap:8px; align-items:flex-start; padding:7px 10px; border-radius:8px; font-size:12.5px; line-height:1.45; margin-top:6px;}
+.conf-selo a{color:inherit; text-decoration:underline; font-weight:600;}
+.conf-ico{font-weight:700; min-width:12px;}
+.conf-ok{background:#ecfdf3; color:#166534;} .conf-al{background:#fffbeb; color:#92400e;} .conf-in{background:var(--surface-alt); color:var(--text-muted);}
+#confirmText{white-space:pre-line;}
 </style>
 </head>
 <body>
@@ -1099,15 +1113,18 @@
       <div class="table-wrap" style="padding:22px; overflow:visible; margin-top:16px;">
         <fieldset style="margin:0;">
           <legend>🔎 Conferência dos contêineres</legend>
-          <div style="font-size:12px; color:var(--text-faint); margin-bottom:10px;">Escolha contêineres (ou um período de chegada) e clique em Conferir. O Hub refaz as contas com os dados atuais e compara com o que está gravado. Só mostra — não grava nada (exceto o botão "já conferido").</div>
-          <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
-            <div class="field" style="min-width:240px;"><label>Contêineres (Ctrl/⌘ para vários)</label><select id="confSelect" multiple size="7" style="min-width:240px;"></select></div>
-            <div class="field"><label>ou chegados de</label><input type="date" id="confDe"></div>
-            <div class="field"><label>até</label><input type="date" id="confAte"></div>
-            <div style="display:flex; gap:8px; margin-bottom:6px;">
-              <button class="btn btn-primary" onclick="confRodar()">Conferir</button>
-              <button class="btn btn-ghost" onclick="confLimpar()">Limpar</button>
-            </div>
+          <div style="font-size:12px; color:var(--text-faint); margin-bottom:10px;">Escolha os contêineres e clique em Conferir. O Hub refaz as contas com os dados atuais e compara com o que está gravado. Só mostra — não muda nada sem você confirmar.</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+            <button class="btn btn-ghost btn-sm" onclick="confRapido('ultimos5')">Últimos 5</button>
+            <button class="btn btn-ghost btn-sm" onclick="confRapido('mes')">Este mês</button>
+            <button class="btn btn-ghost btn-sm" onclick="confRapido('mespassado')">Mês passado</button>
+            <button class="btn btn-ghost btn-sm" onclick="confRapido('todos')">Todos</button>
+            <input type="text" id="confBusca" placeholder="Buscar contêiner" oninput="confRenderChips()" style="margin-left:auto; max-width:200px;">
+          </div>
+          <div id="confChips" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;"></div>
+          <div style="display:flex; gap:8px; justify-content:flex-end; margin-bottom:6px;">
+            <button class="btn btn-ghost" onclick="confLimpar()">Limpar</button>
+            <button class="btn btn-primary" onclick="confRodar()">🔎 Conferir</button>
           </div>
           <div id="confResultado" style="margin-top:14px;"></div>
         </fieldset>
@@ -2592,92 +2609,181 @@ async function cfgCarregarMediaDespesas(){
   const min = Math.min(...lista), max = Math.max(...lista);
   el.innerHTML = `<b>${fmtN(media, 2)}%</b> em ${lista.length} contêineres (de ${fmtN(min, 1)}% a ${fmtN(max, 1)}%) &nbsp; <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cfg_desp_perc').value='${fmtN(media, 2)}'; toast('Média colocada no campo. Clique em Salvar Configurações para valer.');">usar média</button>`;
 }
+/* ---- Conferência (redesenho 17/12/2026): botões rápidos + caixinhas, resumo e um cartão por contêiner ---- */
+let CONF_LISTA = [];          // contêineres LogBox {id, nome, chegou_em}
+let CONF_SEL = new Set();     // ids marcados
+let CONF_FRETES_DIF = [];     // [{id, nome, card, duimp}] da última conferência
 async function confPrepararSeletor(){
-  const sel = document.getElementById("confSelect");
-  if (!sel) return;
-  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,chegou_em").order("chegou_em", { ascending: false, nullsFirst: false });
-  if (error){ sel.innerHTML = ""; return; }
-  sel.innerHTML = (data || []).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nome)}${c.fonte === "mti" ? " (MTI)" : ""}${c.chegou_em ? " — chegou " + fmtDate(String(c.chegou_em).slice(0, 10)) : ""}</option>`).join("");
+  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,chegou_em").eq("fonte", "logbox");
+  CONF_LISTA = error ? [] : (data || []).sort((a, b) => {
+    const da = a.chegou_em ? String(a.chegou_em) : "", dbb = b.chegou_em ? String(b.chegou_em) : "";
+    if (da !== dbb) return da < dbb ? 1 : -1;
+    return String(b.nome).localeCompare(String(a.nome), "pt-BR", { numeric: true });
+  });
+  confRenderChips();
 }
+function confRenderChips(){
+  const box = document.getElementById("confChips");
+  if (!box) return;
+  const q = ((document.getElementById("confBusca") || {}).value || "").trim().toLowerCase();
+  const lista = CONF_LISTA.filter(c => !q || String(c.nome).toLowerCase().includes(q));
+  if (!lista.length){ box.innerHTML = `<span style="font-size:13px; color:var(--text-faint);">Nenhum contêiner encontrado.</span>`; return; }
+  box.innerHTML = lista.map(c => {
+    const on = CONF_SEL.has(String(c.id));
+    return `<button type="button" class="conf-chip${on ? " on" : ""}" title="${c.chegou_em ? "Chegou " + fmtDate(String(c.chegou_em).slice(0, 10)) : "Ainda não chegou"}" onclick="confToggle('${escJsStr(String(c.id))}')">${on ? "✓ " : ""}${escapeHtml(c.nome)}</button>`;
+  }).join("");
+}
+window.confToggle = function(id){
+  if (CONF_SEL.has(id)) CONF_SEL.delete(id); else CONF_SEL.add(id);
+  confRenderChips();
+};
+window.confRapido = function(tipo){
+  const hoje = new Date();
+  const ym = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  const mesAtual = ym(hoje), mesPassado = ym(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1));
+  const chegados = CONF_LISTA.filter(c => c.chegou_em);
+  let escolhidos = [];
+  if (tipo === "ultimos5") escolhidos = chegados.slice(0, 5);
+  else if (tipo === "mes") escolhidos = chegados.filter(c => String(c.chegou_em).slice(0, 7) === mesAtual);
+  else if (tipo === "mespassado") escolhidos = chegados.filter(c => String(c.chegou_em).slice(0, 7) === mesPassado);
+  else escolhidos = chegados;
+  CONF_SEL = new Set(escolhidos.map(c => String(c.id)));
+  confRenderChips();
+  if (!CONF_SEL.size){ document.getElementById("confResultado").innerHTML = `<div style="font-size:13px; color:var(--text-faint);">Nenhum contêiner chegou nesse período.</div>`; return; }
+  confRodar();
+};
 window.confLimpar = function(){
-  const sel = document.getElementById("confSelect"); if (sel) Array.from(sel.options).forEach(o => o.selected = false);
-  ["confDe","confAte"].forEach(id => { const e = document.getElementById(id); if (e) e.value = ""; });
+  CONF_SEL = new Set();
+  const b = document.getElementById("confBusca"); if (b) b.value = "";
+  confRenderChips();
   const r = document.getElementById("confResultado"); if (r) r.innerHTML = "";
 };
+function confSelo(tipo, html){
+  const cls = tipo === "ok" ? "conf-ok" : (tipo === "al" ? "conf-al" : "conf-in");
+  const ico = tipo === "ok" ? "✓" : (tipo === "al" ? "⚠" : "ℹ");
+  return `<div class="conf-selo ${cls}"><span class="conf-ico">${ico}</span><span>${html}</span></div>`;
+}
 window.confRodar = async function(){
   const out = document.getElementById("confResultado");
   if (!out) return;
-  const sel = document.getElementById("confSelect");
-  const ids = sel ? Array.from(sel.selectedOptions).map(o => o.value) : [];
-  const de = document.getElementById("confDe").value, ate = document.getElementById("confAte").value;
-  if (!ids.length && !de && !ate){ out.innerHTML = `<div style="color:#b45309;">Escolha pelo menos um contêiner ou um período.</div>`; return; }
+  const ids = [...CONF_SEL];
+  if (!ids.length){ out.innerHTML = `<div style="font-size:13px; color:#b45309;">Escolha pelo menos um contêiner (ou use um dos botões rápidos).</div>`; return; }
   out.innerHTML = `<div class="empty-state">Conferindo…</div>`;
   await garantirConfig();
-  let q = db.from("imp_containers").select("*");
-  if (ids.length) q = q.in("id", ids);
-  else { if (de) q = q.gte("chegou_em", de + "T00:00:00-03:00"); if (ate) q = q.lte("chegou_em", ate + "T23:59:59-03:00"); }
-  const { data: conts, error: e1 } = await q;
-  if (e1){ out.innerHTML = `<div style="color:#b91c1c;">Erro ao carregar os contêineres.</div>`; return; }
-  const lista = (conts || []).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
-  if (!lista.length){ out.innerHTML = `<div style="color:var(--text-faint);">Nenhum contêiner nesse filtro.</div>`; return; }
-  const cid = lista.map(c => c.id);
-  const [fr, ar] = await Promise.all([
-    db.from("imp_fechamento_container").select("*").in("container_id", cid),
-    db.from("imp_nfe_apoio").select("container_id,vmld_total,frete_total,capatazia_total").in("container_id", cid)
+  const [cr, fr, ar] = await Promise.all([
+    db.from("imp_containers").select("*").in("id", ids),
+    db.from("imp_fechamento_container").select("*").in("container_id", ids),
+    db.from("imp_nfe_apoio").select("container_id,vmld_total,frete_total,capatazia_total").in("container_id", ids)
   ]);
-  if (fr.error || ar.error){ out.innerHTML = `<div style="color:#b91c1c;">Erro ao carregar Fechamento / Apoio NF-e.</div>`; return; }
+  if (cr.error || fr.error || ar.error){ out.innerHTML = `<div style="color:#b91c1c;">Não consegui carregar os dados. Tente de novo.</div>`; return; }
   const fech = {}; (fr.data || []).forEach(f => { fech[String(f.container_id)] = f; });
   const apoio = {}; (ar.data || []).forEach(a => { apoio[String(a.container_id)] = a; });
-  const ok = `<span style="color:#166534;">✅</span>`;
-  const nd = `<span style="color:var(--text-faint);">—</span>`;
-  const percs = [];
-  const linhas = lista.map(c => {
+  const lista = (cr.data || []).sort((a, b) => String(b.nome).localeCompare(String(a.nome), "pt-BR", { numeric: true }));
+  const percs = []; let comAlerta = 0; CONF_FRETES_DIF = [];
+  const cards = lista.map(c => {
     const f = fech[String(c.id)], a = apoio[String(c.id)];
+    const selos = []; let alerta = false;
     // 1) Real IMP+Desp. lançado × Fechamento atual
-    let realHtml = nd;
     const calc = realImpCalculado(f);
-    if (calc !== null){
-      if (c.real_imp_despesas === null || c.real_imp_despesas === undefined || c.real_imp_despesas === "") realHtml = `<span style="color:var(--text-faint);">não lançado (Fechamento: R$ ${fmtN(calc, 2)})</span>`;
-      else {
-        const al = realImpAlerta(c, f);
-        if (!al) realHtml = ok;
-        else if (al.conferido) realHtml = `<span style="color:#166534;" title="Diferença de R$ ${fmtN(al.dif, 2)} já marcada como conferida">✔ conferido</span>`;
-        else realHtml = `<span style="color:#b45309;">⚠ R$ ${fmtN(Math.abs(al.dif), 2)} ${al.dif < 0 ? "a menos" : "a mais"} lançado</span><br><span style="font-size:11px; color:var(--text-faint);">lançado ${fmtN(al.gravado, 2)} · Fechamento ${fmtN(al.calc, 2)}</span> <button class="btn btn-ghost btn-sm" onclick="realImpMarcarConferido('${escJsStr(String(c.id))}', ${al.dif}, 'conf')">já conferido</button>`;
-      }
+    if (calc === null) selos.push(confSelo("in", "Sem Fechamento com NF-e ainda"));
+    else if (c.real_imp_despesas === null || c.real_imp_despesas === undefined || c.real_imp_despesas === "") selos.push(confSelo("in", `Real IMP+Desp. ainda não lançado (Fechamento: R$ ${fmtN(calc, 2)})`));
+    else {
+      const al = realImpAlerta(c, f);
+      if (!al) selos.push(confSelo("ok", "Real IMP+Desp. bate com o Fechamento"));
+      else if (al.conferido) selos.push(confSelo("ok", `Real IMP+Desp. diferente em R$ ${fmtN(Math.abs(al.dif), 2)} — já conferido`));
+      else { alerta = true; selos.push(confSelo("al", `Real IMP+Desp. lançado R$ ${fmtN(al.gravado, 2)} · Fechamento R$ ${fmtN(al.calc, 2)}<br><a href="#" onclick="realImpMarcarConferido('${escJsStr(String(c.id))}', ${al.dif}, 'conf'); return false;">Marcar como conferido</a>`)); }
     }
-    // 2) Frete do card × frete da DUIMP (Apoio NF-e em R$ ÷ dólar da DUIMP)
-    let freteHtml = nd;
+    // 2) Frete do card × frete da DUIMP (frete R$ do espelho ÷ dólar da DUIMP)
     const dol = Number(c.dolar_duimp) || 0;
-    if (a && Number(a.frete_total) > 0 && dol > 0){
+    if (!(a && Number(a.frete_total) > 0 && dol > 0)) selos.push(confSelo("in", "Frete: falta DUIMP ou Apoio NF-e"));
+    else {
       const freteDuimp = round2(Number(a.frete_total) / dol);
-      if (c.valor_frete_usd === null || c.valor_frete_usd === undefined || c.valor_frete_usd === "") freteHtml = `<span style="color:var(--text-faint);">card vazio · DUIMP US$ ${fmtN(freteDuimp, 2)}</span>`;
+      const temCard = !(c.valor_frete_usd === null || c.valor_frete_usd === undefined || c.valor_frete_usd === "");
+      if (temCard && Math.abs(Number(c.valor_frete_usd) - freteDuimp) <= 1) selos.push(confSelo("ok", "Frete do card bate com a DUIMP"));
       else {
-        const d = round2(Number(c.valor_frete_usd) - freteDuimp);
-        freteHtml = Math.abs(d) <= 1 ? ok : `<span style="color:#b45309;">⚠ card US$ ${fmtN(c.valor_frete_usd, 2)} × DUIMP US$ ${fmtN(freteDuimp, 2)}</span>`;
+        alerta = true;
+        CONF_FRETES_DIF.push({ id: c.id, nome: c.nome, card: temCard ? Number(c.valor_frete_usd) : null, duimp: freteDuimp });
+        selos.push(confSelo("al", `Frete: card ${temCard ? "US$ " + fmtN(c.valor_frete_usd, 2) : "vazio"} · DUIMP US$ ${fmtN(freteDuimp, 2)}<br><a href="#" onclick="confAtualizarFrete('${escJsStr(String(c.id))}'); return false;">Atualizar card para US$ ${fmtN(freteDuimp, 2)}</a>`));
       }
     }
-    // 3) Custo Produto do Hub (VMLD − Frete − Capatazia) × VMLE da DUIMP (VMLD − Frete)
-    let custoHtml = nd;
-    if (f && Number(f.vmld) > 0 && a && Number(a.vmld_total) > 0){
+    // 3) Custo Produto do Hub × DUIMP — os dois descontam frete e capatazia do espelho da NF-e
+    if (!(f && Number(f.vmld) > 0 && a && Number(a.vmld_total) > 0)) selos.push(confSelo("in", "Custo Produto: falta Fechamento ou Apoio NF-e"));
+    else {
       const custoHub = round2(Number(f.vmld) - (Number(f.frete) || 0) - (Number(f.capatazia) || 0));
-      const vmle = round2(Number(a.vmld_total) - (Number(a.frete_total) || 0));
-      const d = round2(custoHub - vmle);
-      const cap = Number(f.capatazia) || 0;
-      custoHtml = Math.abs(d) <= 1 ? ok : `<span style="color:#b45309;">⚠ R$ ${fmtN(Math.abs(d), 2)} ${d < 0 ? "abaixo" : "acima"} da DUIMP</span>${cap > 0 && Math.abs(Math.abs(d) - cap) <= 1 ? `<br><span style="font-size:11px; color:var(--text-faint);">= capatazia (aguardando o despachante)</span>` : ""}`;
+      const custoDuimp = round2(Number(a.vmld_total) - (Number(a.frete_total) || 0) - (Number(a.capatazia_total) || 0));
+      const d = round2(custoHub - custoDuimp);
+      if (Math.abs(d) <= 1) selos.push(confSelo("ok", "Custo Produto bate com o espelho da NF-e"));
+      else { alerta = true; selos.push(confSelo("al", `Custo Produto do Fechamento R$ ${fmtN(custoHub, 2)} · espelho da NF-e R$ ${fmtN(custoDuimp, 2)} (diferença R$ ${fmtN(Math.abs(d), 2)})`)); }
     }
     // 4) Despesas reais em % do VMLD
     const p = despesasPercFechamento(f);
-    if (p !== null) percs.push(p);
-    const pHtml = p === null ? nd : `${fmtN(p, 1)}%`;
-    return `<tr><td style="font-weight:700; padding:8px;">${escapeHtml(c.nome)}</td><td style="padding:8px;">${realHtml}</td><td style="padding:8px;">${freteHtml}</td><td style="padding:8px;">${custoHtml}</td><td class="num" style="padding:8px;">${pHtml}</td></tr>`;
+    if (p !== null){ percs.push(p); selos.push(confSelo("in", `Despesas ${fmtN(p, 1)}% do VMLD`)); }
+    if (alerta) comAlerta++;
+    return `<div class="conf-card"><div class="conf-card-top"><b>${escapeHtml(c.nome)}</b><span>${c.chegou_em ? "chegou " + fmtDate(String(c.chegou_em).slice(0, 10)) : "ainda não chegou"}</span></div>${selos.join("")}</div>`;
   }).join("");
   const media = percs.length ? percs.reduce((s, x) => s + x, 0) / percs.length : null;
-  out.innerHTML = `<div class="table-wrap" style="overflow:auto;"><table class="data-table" style="width:100%;">
-    <thead><tr><th>Contêiner</th><th>Real IMP+Desp. lançado × Fechamento</th><th>Frete card × DUIMP</th><th>Custo Produto × DUIMP</th><th style="text-align:right;">Despesas reais (% VMLD)</th></tr></thead>
-    <tbody>${linhas}</tbody></table></div>
-    <div style="margin-top:10px; font-size:13px;">${media !== null ? `Média das despesas nos contêineres conferidos: <b>${fmtN(media, 2)}%</b> · usado hoje na Precificação: <b>${fmtN(despPercPrecificacao(), 2)}%</b>` : "Nenhum dos contêineres escolhidos tem Fechamento com VMLD."}</div>
-    <div style="margin-top:4px; font-size:11px; color:var(--text-faint);">"—" = falta dado para conferir (sem Fechamento, sem Apoio NF-e ou sem dólar da DUIMP).</div>`;
+  const freteBtn = CONF_FRETES_DIF.length > 1 ? `<button class="btn btn-ghost btn-sm" onclick="confAtualizarTodosFretes()">Atualizar os ${CONF_FRETES_DIF.length} fretes diferentes</button>` : "";
+  out.innerHTML = `
+    <div class="conf-kpis">
+      <div class="conf-kpi"><div class="l">Conferidos</div><div class="v">${lista.length}</div></div>
+      <div class="conf-kpi"><div class="l">Com alerta</div><div class="v" style="color:${comAlerta ? "#b45309" : "#166534"};">${comAlerta}</div></div>
+      <div class="conf-kpi"><div class="l">Despesas médias</div><div class="v">${media !== null ? fmtN(media, 1) + "%" : "—"}</div><div class="s">Precificação usa ${fmtN(despPercPrecificacao(), 1)}%</div></div>
+    </div>
+    ${freteBtn ? `<div style="margin:0 0 10px;">${freteBtn}</div>` : ""}
+    <div class="conf-grid">${cards}</div>
+    <div style="margin-top:10px; font-size:12px; color:var(--text-faint);">Verde = bate · amarelo = conferir · cinza = só informação</div>`;
 };
+async function confGravarFrete(id, valor){
+  const { error } = await db.from("imp_containers").update({ valor_frete_usd: valor, atualizado_em: new Date().toISOString() }).eq("id", id);
+  if (error) return false;
+  [typeof PC_CONTAINERS !== "undefined" ? PC_CONTAINERS : [], typeof FIN_CONTAINERS !== "undefined" ? (FIN_CONTAINERS || []) : [],
+   ...(typeof PL_CONTAINERS !== "undefined" ? Object.values(PL_CONTAINERS) : [])].forEach(lista => {
+    const x = (lista || []).find(k => String(k.id) === String(id));
+    if (x) x.valor_frete_usd = valor;
+  });
+  return true;
+}
+window.confAtualizarFrete = function(id){
+  const it = CONF_FRETES_DIF.find(x => String(x.id) === String(id));
+  if (!it) return;
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  pedirConfirmacao("Atualizar frete do card", `${it.nome}: trocar o frete do card de ${it.card === null ? "vazio" : "US$ " + fmtN(it.card, 2)} para US$ ${fmtN(it.duimp, 2)} (valor da DUIMP)?`, "Só o frete do card muda.", async () => {
+    if (!(await confGravarFrete(it.id, it.duimp))){ toast("Não consegui atualizar o frete.", "error"); return; }
+    toast(`Frete do ${it.nome} atualizado.`);
+    confRodar();
+  });
+};
+window.confAtualizarTodosFretes = function(){
+  if (!CONF_FRETES_DIF.length) return;
+  if (!authPodeEscrever()){ authAvisoSoLeitura(); return; }
+  const lista = CONF_FRETES_DIF.map(it => `${it.nome}: ${it.card === null ? "vazio" : "US$ " + fmtN(it.card, 2)} → US$ ${fmtN(it.duimp, 2)}`).join("\n");
+  pedirConfirmacao("Atualizar fretes dos cards", `Trocar o frete do card pelo valor da DUIMP nestes contêineres?\n\n${lista}`, "Só o frete do card muda.", async () => {
+    let ok = 0;
+    for (const it of CONF_FRETES_DIF){ if (await confGravarFrete(it.id, it.duimp)) ok++; }
+    toast(ok === CONF_FRETES_DIF.length ? `${ok} fretes atualizados.` : `${ok} de ${CONF_FRETES_DIF.length} fretes atualizados — tente de novo os que faltaram.`, ok === CONF_FRETES_DIF.length ? "success" : "error");
+    confRodar();
+  });
+};
+// Depois de ler a DUIMP ou a planilha do Apoio NF-e: se o frete da DUIMP for diferente do frete do card, pergunta se atualiza
+async function freteVerificarCard(containerId, freteReais){
+  if (!containerId) return;
+  const { data: c } = await db.from("imp_containers").select("id,nome,fonte,valor_frete_usd,dolar_duimp").eq("id", containerId).maybeSingle();
+  if (!c || c.fonte !== "logbox" || !(Number(c.dolar_duimp) > 0)) return;
+  let fr = Number(freteReais);
+  if (!(fr > 0)){
+    const { data: a } = await db.from("imp_nfe_apoio").select("frete_total").eq("container_id", containerId).maybeSingle();
+    fr = a ? Number(a.frete_total) : 0;
+  }
+  if (!(fr > 0)) return;
+  const freteDuimp = round2(fr / Number(c.dolar_duimp));
+  const temCard = !(c.valor_frete_usd === null || c.valor_frete_usd === undefined || c.valor_frete_usd === "");
+  if (temCard && Math.abs(Number(c.valor_frete_usd) - freteDuimp) <= 1) return;
+  pedirConfirmacao("Frete do card diferente da DUIMP", `${c.nome}: o card está com ${temCard ? "US$ " + fmtN(c.valor_frete_usd, 2) : "frete vazio"} e a DUIMP diz US$ ${fmtN(freteDuimp, 2)}. Atualizar o frete do card?`, "Só o frete do card muda. Se preferir manter, clique em Cancelar.", async () => {
+    if (!(await confGravarFrete(c.id, freteDuimp))){ toast("Não consegui atualizar o frete.", "error"); return; }
+    toast(`Frete do ${c.nome} atualizado para US$ ${fmtN(freteDuimp, 2)}.`);
+  });
+}
+
 async function loadConfig(){
   const { data, error } = await db.from("imp_config").select("*").limit(1).maybeSingle();
   if (error){ setConn(false); toast("Erro ao carregar configurações.", "error"); return; }
@@ -8065,6 +8171,7 @@ window.duimpConfirmar = async function(comDolar){
   renderDocumentosPopupBody(fonte, containerId);
   await refrescarTelasContainer(fonte);
   refrescarDetalheSeAberto();
+  if (comDolar) freteVerificarCard(containerId); // frete do card × DUIMP (pergunta antes de mudar)
 };
 
 /* ---- lote: lê o dólar de TODAS as DUIMPs já anexadas e deixa conferir/aplicar (Previsão de Custos) ---- */
@@ -10203,6 +10310,7 @@ window.nfeArquivoSelecionado = async function(evt){
     const pendentes = NFE_MERGED.filter(i => i._pendente).length;
     toast(pendentes ? `Planilha lida! ${pendentes} SKU(s) pendente(s) de vínculo.` : "Planilha lida e todos os SKUs foram reconhecidos!", pendentes ? "error" : "success");
     if (NFE_FRETE_CAPATAZIA_PENDENTE) nfeAbrirAvisoFreteCapatazia();
+    else if (NFE_CONTAINER_ID && Number(NFE_APOIO.frete_total) > 0) setTimeout(() => freteVerificarCard(NFE_CONTAINER_ID, NFE_APOIO.frete_total), 900);
   } catch(e){
     toast("Erro ao ler a planilha: " + e.message, "error");
   }
