@@ -12,8 +12,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.sheetjs.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://xvecqetlptysnsjadvzb.supabase.co wss://xvecqetlptysnsjadvzb.supabase.co https://cdn.jsdelivr.net https://cdn.sheetjs.com https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js"></script>
 <style>
   :root{
@@ -954,7 +955,7 @@
       <div id="topbarLoteActions" style="display:none; align-items:center; gap:8px;">
         <button class="btn btn-ghost btn-sm" onclick="abrirGerarPedido()">🛒 Gerar Pedido</button>
       </div>
-      <div class="auth-chip"><span id="authChipNome"></span><button class="btn btn-ghost btn-sm" onclick="authSair()">Sair</button></div>
+      <div class="auth-chip"><span id="authChipNome"></span><button class="btn btn-ghost btn-sm" id="authAcessosBtn" style="display:none" onclick="LBAuth.acessos()">Acessos</button><button class="btn btn-ghost btn-sm" onclick="LBAuth.trocarSenha()">Trocar senha</button><button class="btn btn-ghost btn-sm" onclick="authSair()">Sair</button><button class="btn btn-ghost btn-sm" id="impVersaoBtn" onclick="abrirMudancasImp()" style="font-size:11px; opacity:.75;">versão</button></div>
       <div class="conn-status"><span class="conn-dot" id="connDot"></span><span id="connLabel">conectando…</span></div>
     </div>
   </div>
@@ -1472,6 +1473,7 @@
         <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted);">📦 Contêineres LOGBOX</div>
         <div class="spacer"></div>
         <div id="plPendBadge_logbox"></div>
+        <button class="btn btn-ghost" onclick="abrirContainersOcultos('logbox')">👁 Contêineres ocultos</button>
         <button class="btn btn-ghost" onclick="abrirNovoContainer('logbox')">+ Novo Contêiner</button>
       </div>
       <div class="lote-grid" id="plContainersGrid_logbox"><div class="empty-state">Carregando…</div></div>
@@ -1486,6 +1488,7 @@
         <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted);">📦 Contêineres MTI</div>
         <div class="spacer"></div>
         <div id="plPendBadge_mti"></div>
+        <button class="btn btn-ghost" onclick="abrirContainersOcultos('mti')">👁 Contêineres ocultos</button>
         <button class="btn btn-ghost" onclick="abrirNovoContainer('mti')">+ Novo Contêiner</button>
       </div>
       <div class="lote-grid" id="plContainersGrid_mti"><div class="empty-state">Carregando…</div></div>
@@ -2086,19 +2089,14 @@ window.authLogin = async function(ev){
   const btn = document.getElementById("loginBtn");
   if (!usuario || !senha){ err.textContent = "Informe usuário e senha."; return; }
   btn.disabled = true; btn.textContent = "Entrando…"; err.textContent = "";
-  const { data, error } = await db.rpc("imp_login", { p_usuario: usuario, p_senha: senha });
+  const r = await LBAuth.entrar(usuario, senha);
   btn.disabled = false; btn.textContent = "Entrar";
-  if (error || !data){ err.textContent = "Não consegui conectar. Tente de novo."; return; }
-  if (!data.ok){ err.textContent = data.erro || "Usuário ou senha incorretos."; document.getElementById("loginSenha").value = ""; return; }
-  try { localStorage.setItem(AUTH_KEY, data.token); } catch(e){}
   document.getElementById("loginSenha").value = "";
-  authEntrar(data);
+  if (!r || !r.ok){ err.textContent = (r && r.erro) || "Não foi possível entrar."; return; }
 };
 window.authSair = async function(){
-  let tk = null;
-  try { tk = localStorage.getItem(AUTH_KEY); localStorage.removeItem(AUTH_KEY); } catch(e){}
-  if (tk){ try { await db.rpc("imp_logout", { p_token: tk }); } catch(e){} }
-  location.reload();
+  try { localStorage.removeItem(AUTH_KEY); } catch(e){}
+  await LBAuth.sair();
 };
 function authEntrar(sess){
   AUTH = { token: sess.token || null, usuario: sess.usuario, nome: sess.nome || sess.usuario, admin: !!sess.admin,
@@ -2121,13 +2119,11 @@ function authEntrar(sess){
   else toast("Seu usuário ainda não tem nenhuma aba liberada. Fale com o administrador.", "error");
 }
 async function authIniciar(){
-  let tk = null;
-  try { tk = localStorage.getItem(AUTH_KEY); } catch(e){}
-  if (!tk){ authMostrarLogin(); return; }
-  const { data, error } = await db.rpc("imp_validar_sessao", { p_token: tk });
-  if (error){ authMostrarLogin("Não consegui conectar. Tente de novo."); return; }
-  if (!data || !data.ok){ try { localStorage.removeItem(AUTH_KEY); } catch(e){} authMostrarLogin(); return; }
-  authEntrar({ ...data, token: tk });
+  try { localStorage.removeItem(AUTH_KEY); } catch(e){} // login antigo (token próprio) não é mais usado
+  const v = document.getElementById("impVersaoBtn"); if (v) v.textContent = "versão " + VERSAO_IMP;
+  await LBAuth.iniciar({ cli: db, url: SUPABASE_URL, anon: SUPABASE_ANON_KEY, sistema: "importacao",
+    onPronto: (s) => { authEntrar(s); const a = document.getElementById("authAcessosBtn"); if (a) a.style.display = s.admin ? "" : "none"; },
+    mostrarLogin: (m) => authMostrarLogin(m) });
 }
 function authAtualizarBanner(viewId){
   const b = document.getElementById("roBanner");
@@ -2249,6 +2245,7 @@ let _rfPromise = null;
 function rfNum(v, d){ const n = parseFloat(v); return isNaN(n) ? d : n; }
 function rfGarantir(){ if (!_rfPromise) _rfPromise = Promise.all([rfCarregar(), garantirConfig()]).then(r => r[0]); return _rfPromise; }
 async function rfCarregar(){
+  try { if (await rfCarregarPrecificacao()) return; } catch(e){}
   try {
     const { data, error } = await db.from("imp_regras_fiscais").select("*").limit(1).maybeSingle();
     if (error || !data){ _rfPromise = null; return; }
@@ -2264,7 +2261,9 @@ async function rfCarregar(){
   } catch(e){ _rfPromise = null; }
 }
 // % de CBS e IBS do produto, já com a redução escolhida (ICMS e IPI não sofrem redução)
-function rfAliqProduto(reducao){
+function rfAliqProduto(reducao, sku){
+  const rg = rfRegraDoSku(sku);
+  if (rg){ const cbs = rfNum(rg.cbs, 0), ibs = rfNum(rg.ibs_uf, 0) + rfNum(rg.ibs_mun, 0); return { cbs, ibs, tot: cbs + ibs, regra: rg.nome }; }
   const pct = Math.min(100, Math.max(0, rfNum(RF.reducoes[reducao || "Não"], 0)));
   const f = 1 - pct/100;
   const cbs = RF.cbs * f, ibs = (RF.ibs_uf + RF.ibs_mun) * f;
@@ -2614,7 +2613,7 @@ let CONF_LISTA = [];          // contêineres LogBox {id, nome, chegou_em}
 let CONF_SEL = new Set();     // ids marcados
 let CONF_FRETES_DIF = [];     // [{id, nome, card, duimp}] da última conferência
 async function confPrepararSeletor(){
-  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,chegou_em").eq("fonte", "logbox");
+  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,chegou_em").eq("fonte", "logbox").is("arquivado_em", null);
   CONF_LISTA = error ? [] : (data || []).sort((a, b) => {
     const da = a.chegou_em ? String(a.chegou_em) : "", dbb = b.chegou_em ? String(b.chegou_em) : "";
     if (da !== dbb) return da < dbb ? 1 : -1;
@@ -2963,6 +2962,7 @@ function rfTotalMostra(){
   document.getElementById("rf_total").innerHTML = `Total CBS + IBS: <b>${String(parseFloat((cbs+uf+mun).toFixed(4))).replace(".", ",")}%</b>`;
 }
 function rfRender(){
+  setTimeout(rfSoLeitura, 0);
   document.getElementById("rf_cbs").value = rfFmt(RF.cbs);
   document.getElementById("rf_ibs_uf").value = rfFmt(RF.ibs_uf);
   document.getElementById("rf_ibs_mun").value = rfFmt(RF.ibs_mun);
@@ -2990,6 +2990,7 @@ function rfIcmsRender(){
 window.rfIcmsAdd = function(){ RF_ICMS_EDIT.push({ icms_ncm: null, saida: null }); rfIcmsRender(); };
 window.rfIcmsDel = function(i){ RF_ICMS_EDIT.splice(i, 1); rfIcmsRender(); };
 window.rfSalvar = async function(){
+  if (RF.fonte === "precificacao"){ toast("As Regras Fiscais 2027 são editadas no Hub de Precificação (Reforma 2027).", "error"); return; }
   const g = id => parseNum(document.getElementById(id).value);
   const ok01 = v => v !== null && v >= 0 && v <= 100;
   const cbs = g("rf_cbs"), uf = g("rf_ibs_uf"), mun = g("rf_ibs_mun");
@@ -3320,7 +3321,7 @@ async function loadPrevisaoCustos(){
   const tbody = document.getElementById("pcTbody");
   if (tbody) tbody.innerHTML = `<tr><td colspan="14" class="empty-state">Carregando…</td></tr>`;
   await garantirConfig(); // capatazia prevista vem de Configurações
-  const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox");
+  const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox").is("arquivado_em", null);
   if (error){ toast("Erro ao carregar previsão de custos.", "error"); return; }
   PC_CONTAINERS = data || [];
   const { data: fechData, error: eFech } = await db.from("imp_fechamento_container").select("*");
@@ -3833,14 +3834,14 @@ window.loteCenarioMudou = async function(){
   await db.from("imp_lotes").update({ cenario, cot_rmb: cotRmb, cot_usd: cotUsd }).eq("id", loteAtual.id);
   for (const p of loteAtual.produtos){
     const reducao = p.reducao || "Não";
-    const al = rfAliqProduto(reducao);
+    const al = rfAliqProduto(reducao, p.sku);
     const c = calcCMV(p.rmb, p.categ, cenario, cotRmb, cotUsd, p.ii_p, p.ipi_p, al, p.icms_p);
     Object.assign(p, c, { reducao, cbs_p: al.cbs, ibs_p: al.ibs });
     const mktNovo = {};
     MKT_KEYS.forEach(mk => {
       const m = p.mkt[mk];
       if (m){
-        const mg = calcMargem(c.cmv, p.ipi_p, m.preco, m.frete, m.tarifa, m.rebate, m.ads, mk, p.icms_p, al.tot);
+        const mg = calcMargem(c.cmv, p.ipi_p, m.preco, m.frete, m.tarifa, m.rebate, m.ads, mk, rfIcmsChave(p.sku, p.icms_p), al.tot);
         mktNovo[mk] = { ...m, margem_p: mg?.margem_p||0, margem_rs: mg?.margem_rs||0 };
       }
     });
@@ -4063,7 +4064,7 @@ function getCmvContext(){
 }
 // alíquotas de CBS/IBS do produto no formulário (a partir da Redução escolhida); atualiza os campos travados
 function plAliqAtual(){
-  const al = rfAliqProduto(document.getElementById("pl_reducao").value || "Não");
+  const al = rfAliqProduto(document.getElementById("pl_reducao").value || "Não", rfSkuForm());
   document.getElementById("pl_cbs_p").value = fmtN(al.cbs);
   document.getElementById("pl_ibs_p").value = fmtN(al.ibs);
   return al;
@@ -4089,7 +4090,7 @@ window.recalcularPreviewProdLote = function(){
     const ads = parseNum(document.getElementById(`mkt_${mk}_ads`).value) || 0;
     const margemEl = document.getElementById(`mkt_${mk}_margem`);
     if (!preco){ margemEl.textContent = "—"; margemEl.style.background = "var(--surface)"; margemEl.style.color = "var(--text-faint)"; return; }
-    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, icms_p, al.tot);
+    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, rfIcmsChave(rfSkuForm(), icms_p), al.tot);
     margemEl.textContent = fmtN(m.margem_p,1) + "%  ·  " + fmtR(m.margem_rs);
     if (m.margem_p > 0){ margemEl.style.background = "var(--success-soft)"; margemEl.style.color = "#166534"; }
     else if (m.margem_p < 0){ margemEl.style.background = "var(--danger-soft)"; margemEl.style.color = "#991b1b"; }
@@ -4163,7 +4164,7 @@ window.plMostrarCalculo = function(){
     const tarifa = parseNum(document.getElementById(`mkt_${mk}_tarifa`).value) || 0;
     const rebate = parseNum(document.getElementById(`mkt_${mk}_rebate`).value) || 0;
     const ads = parseNum(document.getElementById(`mkt_${mk}_ads`).value) || 0;
-    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, icms_p, al.tot);
+    const m = calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, rfIcmsChave(rfSkuForm(), icms_p), al.tot);
     const corM = m.margem_p > 0 ? "#166534" : (m.margem_p < 0 ? "#991b1b" : "var(--text)");
     const kTxt = `(1 − ISS ${pc(m.cm.iss_pct)}) ÷ (1 + ${pc4(rfAliqPadraoTot()*100)}) × ${pc4(rfAliqPadraoTot()*100)} = ${pc4(m.k*100)}`;
     // bloco 2 — custo ajustado
@@ -4231,7 +4232,7 @@ window.salvarProdutoLote = async function(){
     const tarifa = parseNum(document.getElementById(`mkt_${mk}_tarifa`).value) || 0;
     const rebate = parseNum(document.getElementById(`mkt_${mk}_rebate`).value) || 0;
     const ads = parseNum(document.getElementById(`mkt_${mk}_ads`).value) || 0;
-    const m = preco ? calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, icms_p, al.tot) : null;
+    const m = preco ? calcMargem(c.cmv, ipi_p, preco, frete, tarifa, rebate, ads, mk, rfIcmsChave(rfSkuForm(), icms_p), al.tot) : null;
     mkt[mk] = { preco: preco||0, frete, tarifa, rebate, ads, margem_p: m?.margem_p||0, margem_rs: m?.margem_rs||0 };
   });
 
@@ -4358,7 +4359,7 @@ window.salvarCadastroRapido = async function(){
     const ipi_p = l.ipi_p !== undefined ? parseNum(String(l.ipi_p)) || 0 : 0;
     const icms_p = l.icms_p !== undefined ? parseNum(String(l.icms_p)) : 18;
     const reducao = l.reducao || "Não";
-    const al = rfAliqProduto(reducao);
+    const al = rfAliqProduto(reducao, (l.sku||"").trim());
     const c = calcCMV(rmb, categ, ctx.cenario, ctx.cotRmb, ctx.cotUsd, ii_p, ipi_p, al, icms_p);
     const mkt = {};
     MKT_KEYS.forEach(mk => { mkt[mk] = { preco:0, frete:MKT_DEF[mk].f, tarifa:MKT_DEF[mk].t, rebate:0, ads:0, margem_p:0, margem_rs:0 }; });
@@ -6284,7 +6285,7 @@ async function loadPackingList(fonte){
   PL_STAGING[fonte] = (stagingData || []).slice().sort((a,b) => compareDataComDesempate(a.etd_sugerido, b.etd_sugerido, a.codigo, b.codigo));
   PL_SEL[fonte] = new Set();
 
-  const { data: contData, error: e2 } = await db.from("imp_containers").select("*, imp_container_itens(*)").eq("fonte", fonte).order("etd", { ascending: true, nullsFirst: false });
+  const { data: contData, error: e2 } = await db.from("imp_containers").select("*, imp_container_itens(*)").eq("fonte", fonte).is("arquivado_em", null).order("etd", { ascending: true, nullsFirst: false });
   if (e2){ toast("Erro ao carregar contêineres.", "error"); setConn(false); return; }
   await garantirTrocasSku(); aplicarTrocasContainers(contData);
   setConn(true);
@@ -7779,7 +7780,7 @@ function containerDetalheFooterHtml(container, fonte, containerId){
   return `
     <div style="padding:14px 24px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-shrink:0; gap:10px; flex-wrap:wrap;">
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-        <button class="btn btn-ghost btn-sm" onclick="plConfirmarExcluirContainer()">🗑 Excluir Contêiner</button>
+        <button class="btn btn-ghost btn-sm" onclick="plOcultarOuExcluir()">🗑 Ocultar / excluir contêiner</button>
         ${container.chegou_em
           ? `<button class="btn btn-ghost btn-sm" onclick="plDesfazerChegada('${fonte}','${containerId}')">↩ Desfazer chegada (chegou em ${fmtDate(String(container.chegou_em).slice(0,10))})</button>`
           : `<button class="btn btn-ghost btn-sm" onclick="abrirDocumentosPopup('${fonte}','${containerId}', true)">✅ Marcar como chegou</button>`}
@@ -8182,7 +8183,7 @@ window.duimpLoteAbrir = async function(){
   abrirOverlayDinamico("duimpLoteOverlay", `<div style="padding:28px 24px;"><div style="font-weight:700; margin-bottom:6px;">💲 Lendo as DUIMPs já anexadas…</div><div id="duimpLoteProg" style="font-size:13px; color:var(--text-muted);">preparando…</div></div>`, 980);
   try {
     await duimpPrepararPrev();
-    const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox").not("doc_duimp_url", "is", null).neq("doc_duimp_url", "");
+    const { data, error } = await db.from("imp_containers").select("*").eq("fonte", "logbox").is("arquivado_em", null).not("doc_duimp_url", "is", null).neq("doc_duimp_url", "");
     if (error) throw new Error(error.message);
     const lista = (data || []).slice().sort((a, b) => compareNatural(a.nome, b.nome));
     const linhas = [];
@@ -8669,6 +8670,7 @@ window.plSalvarDetalhe = async function(){
 };
 window.plConfirmarExcluirContainer = async function(){
   // Pacote 5: mostra tudo o que será apagado e exige digitar o nome do contêiner (pedido de Wissam, 16/12/2026)
+  if (!(AUTH && AUTH.admin)){ toast("Só administradores podem excluir de vez. Use Ocultar.", "error"); return; }
   const state = detalheAtualState();
   if (!state) return;
   const { fonte, containerId } = state;
@@ -8691,7 +8693,7 @@ window.plConfirmarExcluirContainer = async function(){
   abrirOverlayDinamico("plExcluirContainerOverlay", `
     <div style="padding:18px 24px; border-bottom:1px solid var(--border);"><h2 class="modal-title" style="margin:0; color:#b91c1c;">Excluir contêiner ${escapeHtml(nome)}</h2></div>
     <div style="padding:18px 24px; font-size:13.5px; line-height:1.6;">
-      <div style="margin-bottom:8px;">Vai ser apagado junto, <b>sem volta</b> (só pelo backup diário do banco):</div>
+      <div style="margin-bottom:8px;">Vai ser apagado junto (um arquivo de backup é baixado antes e outra cópia fica no banco; os PDFs anexados continuam guardados):</div>
       <ul style="margin:0 0 12px 18px;">${linhas.map(l => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
       <div style="margin-bottom:6px;">Para confirmar, digite o nome do contêiner: <b>${escapeHtml(nome)}</b></div>
       <input type="text" id="plExcluirNomeDigitado" class="mono-field" autocomplete="off" style="width:100%;" oninput="document.getElementById('plExcluirBtn').disabled = (this.value.trim() !== ${JSON.stringify(nome).replace(/"/g, "&quot;")});">
@@ -8703,14 +8705,12 @@ window.plConfirmarExcluirContainer = async function(){
   document.getElementById("plExcluirBtn").onclick = async () => {
     if (document.getElementById("plExcluirNomeDigitado").value.trim() !== nome) return;
     document.getElementById("plExcluirBtn").disabled = true;
-    // o banco já apaga em cascata os itens, o Apoio NF-e e o Fechamento; os PDFs do Storage são limpos antes
-    try {
-      const { data: arquivos } = await db.storage.from("container-docs").list(prefixo, { limit: 1000 });
-      const caminhos = (arquivos || []).filter(a => a.name).map(a => `${prefixo}/${a.name}`);
-      if (caminhos.length) await db.storage.from("container-docs").remove(caminhos);
-    } catch (e){ /* best-effort — não bloqueia a exclusão do contêiner */ }
-    const { error } = await db.from("imp_containers").delete().eq("id", containerId);
-    if (error){ toast("Erro ao excluir.", "error"); document.getElementById("plExcluirBtn").disabled = false; return; }
+    // Pacote 7: baixa um backup, e a exclusão é feita no servidor (só admin, guarda outra cópia no banco).
+    // Os PDFs do Storage NÃO são apagados (ficam guardados).
+    try { await plBackupContainer(containerId, nome); }
+    catch (e){ toast("Não consegui gerar o backup (" + e.message + "): nada foi apagado.", "error"); document.getElementById("plExcluirBtn").disabled = false; return; }
+    const { data: rx, error } = await db.rpc("excluir_container_de_vez", { p_id: containerId, p_confirmacao: nome });
+    if (error || !rx || !rx.ok){ toast("Não foi excluído: " + ((rx && rx.erro) || (error && error.message) || "erro"), "error"); document.getElementById("plExcluirBtn").disabled = false; return; }
     toast("Contêiner excluído.");
     document.getElementById("plExcluirContainerOverlay")?.remove();
     document.getElementById("plDetalheOverlay")?.remove();
@@ -9129,7 +9129,7 @@ async function loadDashboard(){
   if (el) el.innerHTML = `<div class="empty-state">Carregando painel…</div>`;
 
   const [contRes, cfgRes, prodRes, linkRes] = await Promise.all([
-    db.from("imp_containers").select("*, imp_container_itens(*)"),
+    db.from("imp_containers").select("*, imp_container_itens(*)").is("arquivado_em", null),
     CONFIG ? Promise.resolve({ data: CONFIG }) : db.from("imp_config").select("*").limit(1).maybeSingle(),
     db.from(TABLE_PRODUTOS).select("sku").eq("ativo", true),
     db.from("imp_estoque_link").select("sku_hub")
@@ -9285,7 +9285,7 @@ async function loadDashboardAnalitico(){
   const el = document.getElementById("dashAnaliticoContent");
   if (el) el.innerHTML = `<div class="empty-state">Carregando painel analítico…</div>`;
   const [contRes, cfgRes, fechRes, prodRes] = await Promise.all([
-    db.from("imp_containers").select("*, imp_container_itens(*)"),
+    db.from("imp_containers").select("*, imp_container_itens(*)").is("arquivado_em", null),
     CONFIG ? Promise.resolve({ data: CONFIG }) : db.from("imp_config").select("*").limit(1).maybeSingle(),
     db.from("imp_fechamento_container").select("container_id,vmld,frete,capatazia"),
     db.from(TABLE_PRODUTOS).select("sku,marca")
@@ -12260,6 +12260,334 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 })();
 
 /* ======================= INIT ======================= */
+
+/* ==================== PACOTE 7 (18/12/2026) ==================== */
+const VERSAO_IMP = "2026.12.18-p7";
+const MUDANCAS_IMP = [["18/12/2026", [
+  "Login novo, único para os 3 sistemas (senha guardada só no servidor, bloqueio depois de 5 erros), \"Trocar senha\" e tela \"Acessos\" para administradores.",
+  "Regras Fiscais 2027 agora vêm do Hub de Precificação (só leitura aqui). Produto planejado usa a regra do SKU na Precificação; sem regra, usa a regra padrão pelo ICMS do NCM (18% → IMP - PADRÃO - CBS; 12% → IMP I12 - PADRÃO - CBS).",
+  "Contêiner: \"Ocultar\" (padrão, dá para restaurar) e \"Excluir de vez\" (só administrador, digitando o nome, baixa um backup antes). Os PDFs anexados continuam guardados.",
+  "Biblioteca de planilhas atualizada (xlsx 0.20.3) — conferida com o espelho de NF e o banco de dados de produtos: mesmos valores.",
+  "Regra de segurança do navegador (CSP)."
+]]];
+window.abrirMudancasImp = function(){
+  abrirOverlayDinamico("impVersaoOverlay", `<div style="padding:18px 24px; border-bottom:1px solid var(--border);"><h2 class="modal-title" style="margin:0;">O que mudou no Hub de Importação</h2></div>
+    <div style="padding:14px 24px; max-height:65vh; overflow:auto; font-size:13px; line-height:1.55;">${MUDANCAS_IMP.map(([d, l]) => `<div style="font-weight:700; margin:6px 0 4px;">${escapeHtml(d)}</div><ul style="margin:0 0 8px 18px;">${l.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>`).join("")}</div>
+    <div style="padding:12px 24px; border-top:1px solid var(--border); text-align:right;"><button class="btn btn-ghost" onclick="document.getElementById('impVersaoOverlay')?.remove()">Fechar</button></div>`, 620);
+};
+
+/* ---- Regras Fiscais 2027 lidas do Hub de Precificação (tabelas reforma_*) ---- */
+const RF_MK_PREC = { ml: "meli", sp: "shp", az: "amz", tkt: "tkt", mg: "mga" };
+var RF_REGRAS = {}, RF_PROD_REGRA = {}, RF_PADRAO_NCM = {};
+async function rfCarregarPrecificacao(){
+  const [al, rd, cr, pd, rg, pr] = await Promise.all([
+    db.from("reforma_aliquotas").select("*").eq("ano", 2027).maybeSingle(),
+    db.from("reforma_reducoes").select("*").eq("ano", 2027),
+    db.from("reforma_creditos_marketplace").select("*").eq("ano", 2027),
+    db.from("reforma_regra_padrao_ncm").select("*").eq("ano", 2027),
+    db.from("reforma_regras").select("*").eq("ano", 2027),
+    db.from("reforma_produto_regra").select("*")
+  ]);
+  const erro = [al, rd, cr, pd, rg, pr].find(r => r.error);
+  if (erro || !al.data) return false;
+  RF_REGRAS = {}; (rg.data || []).forEach(r => { RF_REGRAS[r.nome] = r; });
+  RF_PROD_REGRA = {}; (pr.data || []).forEach(r => { if (r.sku && r.regra) RF_PROD_REGRA[String(r.sku).toUpperCase()] = r.regra; });
+  RF_PADRAO_NCM = {}; (pd.data || []).forEach(r => { RF_PADRAO_NCM[Number(r.icms_ncm)] = r.regra; });
+  const reducoes = { "Não": 0 }; (rd.data || []).forEach(r => { reducoes[r.opcao] = rfNum(r.percentual, 0); });
+  const creditos = {};
+  Object.entries(RF_MK_PREC).forEach(([mk, mp]) => {
+    const c = (cr.data || []).find(x => x.marketplace === mp);
+    creditos[mk] = c ? { credita_frete: !!c.credita_frete, pv_minimo: rfNum(c.pv_minimo, 0), iss_pct: rfNum(c.iss_pct, 2), icms_frete_pct: rfNum(c.icms_frete_pct, 12), credita_tarifa: !!c.credita_tarifa, credita_ads: !!c.credita_ads }
+                 : Object.assign({}, RF_PADRAO.creditos[mk]);
+  });
+  const icms_saida = Object.entries(RF_PADRAO_NCM).map(([icms, nome]) => ({ icms_ncm: Number(icms), saida: rfNum((RF_REGRAS[nome] || {}).icms_saida, 18.5), regra: nome }));
+  RF = { cbs: rfNum(al.data.cbs, RF_PADRAO.cbs), ibs_uf: rfNum(al.data.ibs_uf, RF_PADRAO.ibs_uf), ibs_mun: rfNum(al.data.ibs_mun, RF_PADRAO.ibs_mun),
+         reducoes, creditos, icms_saida: icms_saida.length ? icms_saida : JSON.parse(JSON.stringify(RF_PADRAO.icms_saida)),
+         atualizado_em: al.data.atualizado_em, atualizado_por: al.data.atualizado_por, fonte: "precificacao" };
+  return true;
+}
+function rfRegraDoSku(sku){ return sku ? RF_REGRAS[RF_PROD_REGRA[String(sku).trim().toUpperCase()]] || null : null; }
+// ICMS "do NCM" equivalente à regra do SKU (ex.: regra I12 → 12), para buscar o ICMS de saída certo
+function rfIcmsChave(sku, icmsNcm){ const r = rfRegraDoSku(sku); return (r && r.icms_entrada != null) ? Number(r.icms_entrada) : icmsNcm; }
+function rfSkuForm(){ const el = document.getElementById("pl_sku"); return el ? el.value : ""; }
+
+/* ---- Contêiner: ocultar / restaurar / excluir de vez ---- */
+window.plOcultarOuExcluir = function(){
+  const state = detalheAtualState(); if (!state) return;
+  const c = PL_CONTAINERS[state.fonte].find(x => x.id === state.containerId); const nome = (c && c.nome) || "";
+  abrirOverlayDinamico("plOcultarOverlay", `<div style="padding:18px 24px; border-bottom:1px solid var(--border);"><h2 class="modal-title" style="margin:0;">Tirar o contêiner ${escapeHtml(nome)} da lista</h2></div>
+    <div style="padding:18px 24px; font-size:13.5px; line-height:1.6;">
+      <p style="margin:0 0 10px;"><b>Ocultar (recomendado):</b> some de todas as listas e painéis, mas nada é apagado. Dá para restaurar em "👁 Contêineres ocultos".</p>
+      <p style="margin:0;"><b>Excluir de vez:</b> apaga o contêiner, itens, Apoio NF-e e Fechamento. Só administrador. Um backup é baixado antes.</p>
+    </div>
+    <div style="padding:14px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+      <button class="btn btn-ghost" onclick="document.getElementById('plOcultarOverlay')?.remove()">Cancelar</button>
+      ${AUTH && AUTH.admin ? `<button class="btn" style="color:#b91c1c; border-color:#fca5a5;" onclick="document.getElementById('plOcultarOverlay')?.remove(); plConfirmarExcluirContainer()">Excluir de vez…</button>` : ""}
+      <button class="btn btn-primary" id="plOcultarBtn">Ocultar contêiner</button>
+    </div>`, 520);
+  document.getElementById("plOcultarBtn").onclick = async () => {
+    document.getElementById("plOcultarBtn").disabled = true;
+    const { error } = await db.from("imp_containers").update({ arquivado_em: new Date().toISOString(), arquivado_por: (AUTH && AUTH.usuario) || null }).eq("id", state.containerId);
+    if (error){ toast("Erro ao ocultar: " + error.message, "error"); document.getElementById("plOcultarBtn").disabled = false; return; }
+    document.getElementById("plOcultarOverlay")?.remove(); document.getElementById("plDetalheOverlay")?.remove();
+    PL_DETALHE = null; KB_DETALHE = null;
+    toast(`Contêiner ${nome} ocultado. Para trazer de volta: "👁 Contêineres ocultos".`);
+    await refrescarTelasContainer(state.fonte);
+  };
+};
+window.abrirContainersOcultos = async function(fonte){
+  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,arquivado_em,arquivado_por,etd,chegou_em").not("arquivado_em", "is", null).order("arquivado_em", { ascending: false });
+  if (error){ toast("Erro ao carregar: " + error.message, "error"); return; }
+  const lista = (data || []).filter(c => !fonte || c.fonte === fonte);
+  abrirOverlayDinamico("plOcultosOverlay", `<div style="padding:18px 24px; border-bottom:1px solid var(--border);"><h2 class="modal-title" style="margin:0;">Contêineres ocultos (${lista.length})</h2></div>
+    <div style="padding:14px 24px; max-height:60vh; overflow:auto;">${lista.length ? `<table style="min-width:0; width:100%;"><thead><tr><th>Contêiner</th><th>Empresa</th><th>Ocultado em</th><th>Por</th><th></th></tr></thead><tbody>${lista.map(c => `<tr><td><b>${escapeHtml(c.nome || "")}</b></td><td>${escapeHtml(String(c.fonte || "").toUpperCase())}</td><td>${new Date(c.arquivado_em).toLocaleString("pt-BR")}</td><td>${escapeHtml(c.arquivado_por || "—")}</td><td><button class="btn btn-ghost btn-sm" data-rest="${escapeHtml(c.id)}" data-fonte="${escapeHtml(c.fonte)}">Restaurar</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty-state">Nenhum contêiner oculto.</div>`}</div>
+    <div style="padding:12px 24px; border-top:1px solid var(--border); text-align:right;"><button class="btn btn-ghost" onclick="document.getElementById('plOcultosOverlay')?.remove()">Fechar</button></div>`, 680);
+  document.querySelectorAll("#plOcultosOverlay [data-rest]").forEach(b => b.onclick = async () => {
+    const { error: e } = await db.from("imp_containers").update({ arquivado_em: null, arquivado_por: null }).eq("id", b.dataset.rest);
+    if (e){ toast("Erro ao restaurar: " + e.message, "error"); return; }
+    toast("Contêiner restaurado.");
+    document.getElementById("plOcultosOverlay")?.remove();
+    await refrescarTelasContainer(b.dataset.fonte);
+  });
+};
+async function plBackupContainer(containerId, nome){
+  const bk = { container_id: containerId, nome, gerado_em: new Date().toISOString(), por: (AUTH && AUTH.usuario) || null };
+  const q = [["imp_containers", "id"], ["imp_container_itens", "container_id"], ["imp_nfe_apoio", "container_id"], ["imp_fechamento_container", "container_id"], ["imp_documentos_exportacao", "container_id"]];
+  for (const [t, col] of q){ const r = await db.from(t).select("*").eq(col, containerId); if (r.error) throw new Error(t + ": " + r.error.message); bk[t] = r.data; }
+  const apoioIds = (bk.imp_nfe_apoio || []).map(a => a.id);
+  if (apoioIds.length){ const r = await db.from("imp_nfe_apoio_itens").select("*").in("apoio_id", apoioIds); if (r.error) throw new Error("imp_nfe_apoio_itens: " + r.error.message); bk.imp_nfe_apoio_itens = r.data; }
+  const blob = new Blob([JSON.stringify(bk, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = "backup_exclusao_container_" + String(nome || containerId).replace(/[^A-Za-z0-9_-]/g, "_") + "_" + new Date().toISOString().slice(0, 10) + ".json";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+/* ==================== FIM PACOTE 7 ==================== */
+
+function rfSoLeitura(){
+  if (RF.fonte !== "precificacao") return;
+  const v = document.getElementById("view-v-regras-fiscais"); if (!v) return;
+  v.querySelectorAll("input, select").forEach(e => { e.disabled = true; });
+  v.querySelectorAll("button").forEach(b => { if (/rfSalvar|rfIcmsAdd|rfIcmsDel/.test(b.getAttribute("onclick") || "")) b.style.display = "none"; });
+  let av = document.getElementById("rf_aviso_prec");
+  if (!av){ av = document.createElement("div"); av.id = "rf_aviso_prec"; av.style.cssText = "background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; padding:10px 14px; border-radius:8px; font-size:13px; margin-bottom:14px;"; v.querySelector(".table-wrap").prepend(av); }
+  const nReg = Object.keys(RF_PROD_REGRA).length;
+  av.innerHTML = `ℹ️ Estes valores vêm do <b>Hub de Precificação</b> (tabelas da Reforma 2027) — <b>editar no Hub de Precificação</b>. Produto planejado usa a regra do SKU cadastrada lá (${nReg} SKU(s) com regra própria); sem regra, usa a padrão pelo ICMS do NCM: ${Object.entries(RF_PADRAO_NCM).map(([i, n]) => `${i}% → ${escapeHtml(n)}`).join(" · ")}.`;
+}
+
+/* ===================== LOGIN ÚNICO LOGBOX (Pacote 7 — 18/12/2026) =====================
+   Mesmo bloco nos 3 hubs. Login de verdade (Supabase Auth), conferido no servidor (função auth-entrar):
+   1º acesso com a senha antiga → cria o login novo e pede senha nova; 5 erros → bloqueia 15 min.
+   Tela "Acessos" (só admin): usuários, resetar senha, desbloquear, acessos por sistema e registro de acessos. */
+const LBAuth = (() => {
+  let C = null;          // { cli, url, anon, sistema, onPronto(sess), mostrarLogin(msg) }
+  let SESS = null;       // resultado de imp_sessao_auth: { token, usuario, nome, admin, abas, edita, trocar_senha }
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const ABAS = {
+    'Hub de Precificação': [['precificacao', 'Acesso ao Hub de Precificação']],
+    'STOKBOX': [['sb-estoque', 'Estoque'], ['sb-contagem', 'Contagem'], ['sb-integracoes', 'Integrações'], ['sb-historico', 'Histórico de contagens']],
+    'Hub de Importação': [['dashboard', 'Dashboard'], ['ph-dashanalitico', 'Dashboard analítico'], ['v-config', 'Configurações'], ['v-regras-fiscais', 'Regras Fiscais 2027'],
+      ['v-ncm', 'Base NCM'], ['v-precificacoes', 'Precificações'], ['v-pedidos', 'Pedidos'], ['v-produtos', 'Banco de Dados'], ['fabricas', 'Fábricas'],
+      ['v-estoquefuturo', 'Estoque Futuro'], ['ph-planejamento-logbox', 'Planejamento LOGBOX'], ['ph-planejamento-mti', 'Planejamento MTI'],
+      ['ph-pl-logbox', 'Packing List LOGBOX'], ['ph-pl-mti', 'Packing List MTI'], ['ph-docexport', 'Emitir P. List + Invoice'], ['ph-status', 'Status dos Contêineres'],
+      ['ph-arquivo', 'Arquivo dos Contêineres'], ['ph-prevcustos', 'Previsão dos Custos'], ['ph-nfe', 'Apoio NFe'], ['ph-fechcontainer', 'Fechamento Container'],
+      ['ph-precificacaocontainer', 'Precificação Container'], ['ph-painelgeral', 'Painel Financeiro Geral']]
+  };
+
+  function estilo() {
+    if (document.getElementById('lbauth-css')) return;
+    const st = document.createElement('style'); st.id = 'lbauth-css';
+    st.textContent = `.lba-ov{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:100000;font-family:inherit}
+.lba-box{background:#fff;color:#0f172a;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.3);width:min(440px,94vw);max-height:90vh;overflow:auto;padding:22px}
+.lba-box.grande{width:min(1000px,96vw)}
+.lba-box h3{margin:0 0 6px;font-size:18px}.lba-box p{margin:0 0 12px;font-size:13px;color:#475569}
+.lba-box label{display:block;font-size:12px;font-weight:600;margin:10px 0 4px;color:#334155}
+.lba-box input[type=password],.lba-box input[type=text]{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}
+.lba-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.lba-btn{padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:13px}
+.lba-btn.pri{background:#0f172a;color:#fff;border-color:#0f172a}.lba-btn.red{color:#b91c1c;border-color:#fca5a5}
+.lba-btn:disabled{opacity:.5;cursor:default}.lba-err{color:#b91c1c;font-size:13px;min-height:18px;margin-top:8px}
+.lba-tab{width:100%;border-collapse:collapse;font-size:12.5px}.lba-tab th,.lba-tab td{border-bottom:1px solid #e2e8f0;padding:6px 8px;text-align:left;vertical-align:top}
+.lba-tab th{background:#f8fafc;font-weight:600}.lba-tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#e2e8f0;margin:1px}
+.lba-tag.ok{background:#dcfce7;color:#166534}.lba-tag.no{background:#fee2e2;color:#991b1b}.lba-tag.am{background:#fef3c7;color:#92400e}
+.lba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 14px;font-size:12.5px}
+.lba-grid label{font-weight:400;margin:2px 0;display:flex;gap:6px;align-items:center}
+.lba-sec{margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0;font-weight:700;font-size:13px}
+.lba-abas button{margin-right:6px}`;
+    document.head.appendChild(st);
+  }
+  function modal(html, grande) {
+    estilo();
+    const ov = document.createElement('div'); ov.className = 'lba-ov';
+    ov.innerHTML = `<div class="lba-box${grande ? ' grande' : ''}">${html}</div>`;
+    document.body.appendChild(ov);
+    return ov;
+  }
+
+  async function chamar(fn, corpo, comLogin) {
+    const h = { 'Content-Type': 'application/json', apikey: C.anon };
+    if (comLogin) {
+      const { data } = await C.cli.auth.getSession();
+      h.Authorization = 'Bearer ' + (data?.session?.access_token || C.anon);
+    } else h.Authorization = 'Bearer ' + C.anon;
+    const r = await fetch(`${C.url}/functions/v1/${fn}`, { method: 'POST', headers: h, body: JSON.stringify({ ...corpo, sistema: C.sistema }) });
+    let j = null; try { j = await r.json(); } catch (_) { }
+    return j || { ok: false, erro: 'Falha de conexão (' + r.status + ').' };
+  }
+
+  async function abrirSessao() {
+    const { data, error } = await C.cli.rpc('imp_sessao_auth');
+    if (error || !data || !data.ok) return { ok: false, erro: (data && data.erro) || 'Não foi possível abrir sua sessão.' };
+    SESS = data;
+    if (SESS.trocar_senha) {
+      const ok = await trocarSenha(true);
+      if (!ok) { await sair(true); return { ok: false, erro: 'É preciso criar uma senha nova para continuar.' }; }
+      SESS.trocar_senha = false;
+    }
+    C.onPronto(SESS);
+    return { ok: true };
+  }
+
+  async function iniciar(cfg) {
+    C = cfg;
+    const { data } = await C.cli.auth.getSession();
+    if (!data?.session) { C.mostrarLogin(''); return; }
+    const r = await abrirSessao();
+    if (!r.ok) { await C.cli.auth.signOut().catch(() => { }); C.mostrarLogin(r.erro === 'Faça login.' ? '' : r.erro); }
+  }
+
+  async function entrar(usuario, senha) {
+    const r = await chamar('auth-entrar', { usuario, senha }, false);
+    if (!r.ok) return r;
+    const { error } = await C.cli.auth.setSession(r.session);
+    if (error) return { ok: false, erro: 'Não consegui abrir a sessão: ' + error.message };
+    return await abrirSessao();
+  }
+
+  async function sair(semRecarregar) {
+    try { if (SESS?.token) await C.cli.rpc('imp_logout', { p_token: SESS.token }); } catch (_) { }
+    try { await C.cli.auth.signOut(); } catch (_) { }
+    SESS = null;
+    if (!semRecarregar) location.reload();
+  }
+
+  function trocarSenha(forcado) {
+    return new Promise(res => {
+      const ov = modal(`<h3>${forcado ? 'Crie sua senha nova' : 'Trocar minha senha'}</h3>
+        <p>${forcado ? 'Primeiro acesso no login novo (ou senha temporária): crie uma senha só sua. ' : ''}Use pelo menos 8 caracteres, com letras e números. Não compartilhe com ninguém.</p>
+        <label>Senha nova</label><input type="password" id="lba-s1" autocomplete="new-password">
+        <label>Repita a senha nova</label><input type="password" id="lba-s2" autocomplete="new-password">
+        <div class="lba-err" id="lba-err"></div>
+        <div class="lba-btns">${forcado ? '<button class="lba-btn" id="lba-x">Sair</button>' : '<button class="lba-btn" id="lba-x">Cancelar</button>'}<button class="lba-btn pri" id="lba-ok">Salvar senha</button></div>`);
+      const q = id => ov.querySelector('#' + id);
+      setTimeout(() => q('lba-s1').focus(), 50);
+      q('lba-x').onclick = () => { ov.remove(); res(false); };
+      q('lba-ok').onclick = async () => {
+        const s1 = q('lba-s1').value, s2 = q('lba-s2').value;
+        if (s1.length < 8 || !/[A-Za-z]/.test(s1) || !/\d/.test(s1)) { q('lba-err').textContent = 'A senha precisa ter 8 caracteres ou mais, com letras e números.'; return; }
+        if (s1 !== s2) { q('lba-err').textContent = 'As duas senhas não são iguais.'; return; }
+        q('lba-ok').disabled = true; q('lba-err').textContent = '';
+        const { error } = await C.cli.auth.updateUser({ password: s1 });
+        if (error) { q('lba-ok').disabled = false; q('lba-err').textContent = /same|different/i.test(error.message) ? 'A senha nova precisa ser diferente da atual.' : 'Não consegui salvar: ' + error.message; return; }
+        await C.cli.rpc('acesso_senha_trocada');
+        ov.remove(); res(true);
+        if (!forcado) alert('Senha trocada.');
+      };
+      ov.addEventListener('keydown', e => { if (e.key === 'Enter') q('lba-ok').click(); });
+    });
+  }
+
+  function mostrarSenhaTemp(usuario, senha) {
+    const ov = modal(`<h3>Senha temporária de ${esc(usuario)}</h3>
+      <p>Passe esta senha para a pessoa por um canal seguro (pessoalmente ou ligação). Ela vai precisar criar uma senha nova no primeiro login. Esta senha não aparece de novo.</p>
+      <div style="font:600 20px monospace;padding:12px;background:#f1f5f9;border-radius:8px;text-align:center;user-select:all">${esc(senha)}</div>
+      <div class="lba-btns"><button class="lba-btn pri" id="lba-ok">Fechar</button></div>`);
+    ov.querySelector('#lba-ok').onclick = () => ov.remove();
+  }
+
+  async function acessos() {
+    if (!SESS?.admin) { alert('Só administradores.'); return; }
+    const ov = modal(`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>Acessos</h3><button class="lba-btn" id="lba-fechar">Fechar</button></div>
+      <div class="lba-abas" style="margin:8px 0 12px"><button class="lba-btn pri" data-v="u">Usuários</button><button class="lba-btn" data-v="l">Registro de acessos</button><button class="lba-btn" data-v="n">+ Novo usuário</button></div>
+      <div id="lba-corpo">Carregando…</div>`, true);
+    const corpo = ov.querySelector('#lba-corpo');
+    ov.querySelector('#lba-fechar').onclick = () => ov.remove();
+    ov.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+      ov.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('pri', x === b));
+      ({ u: usuarios, l: registro, n: () => editar(null) })[b.dataset.v]();
+    });
+
+    async function usuarios() {
+      corpo.textContent = 'Carregando…';
+      const r = await chamar('auth-admin', { acao: 'listar' }, true);
+      if (!r.ok) { corpo.textContent = r.erro; return; }
+      const fmt = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+      corpo.innerHTML = `<table class="lba-tab"><thead><tr><th>Usuário</th><th>Situação</th><th>Acesso</th><th>Último acesso</th><th></th></tr></thead><tbody>${r.usuarios.map(u => {
+        const bloq = u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date();
+        const sit = [!u.ativo ? '<span class="lba-tag no">Inativo</span>' : '<span class="lba-tag ok">Ativo</span>',
+          u.migrado ? '' : '<span class="lba-tag am">Ainda não entrou no login novo</span>',
+          bloq ? `<span class="lba-tag no">Bloqueado até ${fmt(u.bloqueado_ate)}</span>` : '',
+          u.trocar_senha && u.migrado ? '<span class="lba-tag am">Vai criar senha nova</span>' : ''].join(' ');
+        const ac = u.admin ? '<span class="lba-tag ok">Administrador (tudo)</span>' : `${(u.abas || []).length} aba(s), edita ${(u.edita || []).length}`;
+        return `<tr><td><b>${esc(u.usuario)}</b><br><span style="color:#64748b">${esc(u.nome || '')}</span></td><td>${sit}</td><td>${ac}</td><td>${fmt(u.ultimo_acesso)}</td>
+          <td style="white-space:nowrap"><button class="lba-btn" data-ed="${esc(u.usuario)}">Acessos</button> <button class="lba-btn" data-rs="${esc(u.usuario)}">Resetar senha</button>${bloq ? ` <button class="lba-btn" data-db="${esc(u.usuario)}">Desbloquear</button>` : ''}</td></tr>`;
+      }).join('')}</tbody></table>`;
+      corpo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editar(r.usuarios.find(x => x.usuario === b.dataset.ed)));
+      corpo.querySelectorAll('[data-rs]').forEach(b => b.onclick = async () => {
+        if (!confirm(`Gerar uma senha temporária para ${b.dataset.rs}? A senha atual dele deixa de funcionar.`)) return;
+        const x = await chamar('auth-admin', { acao: 'resetar_senha', usuario: b.dataset.rs }, true);
+        if (!x.ok) { alert(x.erro); return; }
+        mostrarSenhaTemp(b.dataset.rs, x.senha_temporaria); usuarios();
+      });
+      corpo.querySelectorAll('[data-db]').forEach(b => b.onclick = async () => {
+        const x = await chamar('auth-admin', { acao: 'desbloquear', usuario: b.dataset.db }, true);
+        if (!x.ok) alert(x.erro); usuarios();
+      });
+    }
+
+    async function registro() {
+      corpo.textContent = 'Carregando…';
+      const r = await chamar('auth-admin', { acao: 'log' }, true);
+      if (!r.ok) { corpo.textContent = r.erro; return; }
+      const nomes = { login: 'Login', migracao: '1º acesso (login novo)', admin_resetar_senha: 'Resetou senha', admin_desbloquear: 'Desbloqueou', admin_salvar: 'Mudou acessos', admin_criar: 'Criou usuário' };
+      const falhas24 = r.log.filter(l => !l.ok && new Date(l.em) > new Date(Date.now() - 864e5)).length;
+      corpo.innerHTML = `<p>${falhas24 ? `<b style="color:#b91c1c">${falhas24} tentativa(s) com erro nas últimas 24 h.</b> ` : 'Nenhuma tentativa com erro nas últimas 24 h. '}Últimos 300 registros.</p>
+        <table class="lba-tab"><thead><tr><th>Quando</th><th>Usuário</th><th>Sistema</th><th>O quê</th><th>Resultado</th><th>Detalhe</th></tr></thead><tbody>${r.log.map(l =>
+        `<tr><td>${new Date(l.em).toLocaleString('pt-BR')}</td><td>${esc(l.usuario)}</td><td>${esc(l.sistema)}</td><td>${esc(nomes[l.evento] || l.evento)}</td><td>${l.ok ? '<span class="lba-tag ok">ok</span>' : '<span class="lba-tag no">erro</span>'}</td><td>${esc(l.detalhe)}</td></tr>`).join('')}</tbody></table>`;
+    }
+
+    function editar(u) {
+      const novo = !u; u = u || { usuario: '', nome: '', admin: false, ativo: true, abas: [], edita: [] };
+      corpo.innerHTML = `${novo ? '<label>Usuário (para entrar)</label><input type="text" id="lba-u" placeholder="ex.: joao">' : `<h3>${esc(u.usuario)}</h3>`}
+        <label>Nome</label><input type="text" id="lba-n" value="${esc(u.nome || '')}">
+        <div style="display:flex;gap:18px;margin-top:10px;font-size:13px"><label style="font-weight:600"><input type="checkbox" id="lba-adm" ${u.admin ? 'checked' : ''}> Administrador (vê e edita tudo nos 3 sistemas)</label>
+        ${novo ? '' : `<label style="font-weight:600"><input type="checkbox" id="lba-at" ${u.ativo ? 'checked' : ''}> Ativo</label>`}</div>
+        <div id="lba-mat">${Object.entries(ABAS).map(([sis, l]) => `<div class="lba-sec">${sis}</div><div class="lba-grid">${l.map(([k, rot]) =>
+          `<div><b style="font-weight:500">${esc(rot)}</b><br><label style="display:inline-flex"><input type="checkbox" data-ver="${k}" ${(u.abas || []).includes(k) ? 'checked' : ''}> vê</label> <label style="display:inline-flex"><input type="checkbox" data-edi="${k}" ${(u.edita || []).includes(k) ? 'checked' : ''}> edita</label></div>`).join('')}</div>`).join('')}</div>
+        <div class="lba-err" id="lba-err"></div>
+        <div class="lba-btns"><button class="lba-btn" id="lba-vol">Voltar</button><button class="lba-btn pri" id="lba-sal">${novo ? 'Criar e gerar senha temporária' : 'Salvar'}</button></div>`;
+      const mat = corpo.querySelector('#lba-mat'), adm = corpo.querySelector('#lba-adm');
+      const travar = () => mat.style.opacity = adm.checked ? .4 : 1; adm.onchange = travar; travar();
+      corpo.querySelectorAll('[data-edi]').forEach(c => c.onchange = () => { if (c.checked) corpo.querySelector(`[data-ver="${c.dataset.edi}"]`).checked = true; });
+      corpo.querySelector('#lba-vol').onclick = () => ov.querySelector('[data-v="u"]').click();
+      corpo.querySelector('#lba-sal').onclick = async () => {
+        const abas = [...corpo.querySelectorAll('[data-ver]:checked')].map(c => c.dataset.ver);
+        const edita = [...corpo.querySelectorAll('[data-edi]:checked')].map(c => c.dataset.edi);
+        const p = { usuario: novo ? corpo.querySelector('#lba-u').value.trim().toLowerCase() : u.usuario, nome: corpo.querySelector('#lba-n').value.trim(), admin: adm.checked, abas, edita };
+        if (!novo) p.ativo = corpo.querySelector('#lba-at').checked;
+        const x = await chamar('auth-admin', { acao: novo ? 'criar' : 'salvar', ...p }, true);
+        if (!x.ok) { corpo.querySelector('#lba-err').textContent = x.erro; return; }
+        if (novo) mostrarSenhaTemp(p.usuario, x.senha_temporaria);
+        ov.querySelector('[data-v="u"]').click();
+      };
+    }
+    usuarios();
+  }
+
+  return { iniciar, entrar, sair, trocarSenha: () => trocarSenha(false), acessos, sessao: () => SESS, esc };
+})();
+/* =================== FIM LOGIN ÚNICO LOGBOX =================== */
+
 authIniciar();
 </script>
 </body>
