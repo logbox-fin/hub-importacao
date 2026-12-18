@@ -414,6 +414,13 @@
   .kb-sku-suggest-item{ padding:9px 12px; cursor:pointer; font-size:12.5px; border-bottom:1px solid var(--border); }
   .kb-sku-suggest-item:last-child{ border-bottom:none; }
   .kb-sku-suggest-item:hover{ background:var(--surface-alt); }
+  .kb-sku-search-suggest{ width:420px; max-height:380px; }
+  .kb-sku-check{ display:flex; align-items:center; gap:6px; }
+  .kb-sku-check input{ margin:0; }
+  .kb-sku-qt{ margin-left:auto; font-size:11px; color:var(--text-faint); white-space:nowrap; }
+  .kb-sku-dd-top{ position:sticky; top:0; background:var(--surface); display:flex; gap:8px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--border); font-size:11.5px; color:var(--text-muted); z-index:1; }
+  .kb-sku-dd-top button{ font-size:11.5px; border:1px solid var(--border); background:var(--surface); border-radius:6px; padding:3px 8px; cursor:pointer; }
+  .kb-sku-dd-top .kb-sku-pronto{ margin-left:auto; font-weight:700; }
   .kb-sku-suggest-empty{ padding:10px 12px; font-size:12px; color:var(--text-faint); }
   .kb-sku-tag{ display:inline-flex; align-items:center; gap:6px; background:var(--accent-soft); color:var(--accent-dark); font-size:11.5px; font-weight:700; padding:4px 6px 4px 10px; border-radius:20px; }
   .kb-sku-tag button{ background:none; border:none; cursor:pointer; color:inherit; font-size:13px; line-height:1; padding:2px; }
@@ -901,7 +908,7 @@
   <div class="nav-group">
     <div class="nav-group-label">Planejamento</div>
     <div class="nav-item built" data-view="v-config" onclick="irPara('v-config', true, 'Configurações')"><span class="label">Configurações</span><span class="soon-dot"></span></div>
-    <div class="nav-item built" data-view="v-regras-fiscais" onclick="irPara('v-regras-fiscais', true, 'Regras Fiscais 2027')"><span class="label">Regras Fiscais 2027</span><span class="soon-dot"></span></div>
+    <!-- Pacote 8: aba "Regras Fiscais 2027" retirada do menu (as regras vêm do Hub de Precificação) -->
     <div class="nav-item built" data-view="v-ncm" onclick="irPara('v-ncm', true, 'Base NCM')"><span class="label">Base NCM</span><span class="soon-dot"></span></div>
     <div class="nav-item built" data-view="v-precificacoes" onclick="irPara('v-precificacoes', true, 'Precificações')"><span class="label">Precificações</span><span class="soon-dot"></span></div>
     <div class="nav-item built" data-view="v-pedidos" onclick="irPara('v-pedidos', true, 'Pedidos')"><span class="label">Pedidos</span><span class="soon-dot"></span></div>
@@ -1207,6 +1214,7 @@
 
     <!-- ============ BANCO DE DADOS NCM ============ -->
     <div class="view" id="view-v-ncm">
+      <div class="rf-aviso-prec" style="margin:0 0 10px; padding:8px 12px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; border-radius:8px; font-size:12.5px;">ℹ️ Cálculos 2027 (CBS/IBS, ICMS de saída e créditos) usam as regras do <b>Hub de Precificação</b> — editar lá.</div>
       <div class="toolbar">
         <div class="search-box">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -1226,6 +1234,7 @@
     <!-- ============ PRECIFICAÇÕES (LOTES) ============ -->
     <div class="view" id="view-v-precificacoes">
       <div id="precif-lista">
+        <div class="rf-aviso-prec" style="margin:0 0 10px; padding:8px 12px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; border-radius:8px; font-size:12.5px;">ℹ️ Cálculos 2027 (CBS/IBS, ICMS de saída e créditos) usam as regras do <b>Hub de Precificação</b> — editar lá.</div>
         <div class="toolbar">
           <div class="search-box">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -1553,7 +1562,7 @@
         <div class="kb-sku-search-wrap">
           <div class="kb-sku-search-box">
             <span class="kb-sku-search-icon">🔍</span>
-            <input type="text" id="kbSkuInput" class="kb-sku-search-input" placeholder="Buscar por SKU ou produto..." autocomplete="off" oninput="kbSkuBuscar(this.value)" onfocus="kbSkuBuscar(this.value)">
+            <input type="text" id="kbSkuInput" class="kb-sku-search-input" placeholder="Buscar SKU ou produto (marque vários)..." autocomplete="off" oninput="kbSkuBuscar(this.value)" onfocus="kbSkuBuscar(this.value)" onclick="kbSkuBuscar(this.value)">
             <div id="kbSkuSuggest" class="kb-sku-search-suggest"></div>
           </div>
           <div id="kbSkuTags"></div>
@@ -7281,8 +7290,14 @@ window.blSalvarConferencia = async function(){
     bl_data_china: c.data_china || null,
   };
   if (c.agente_nome) payload.agente_carga = c.agente_nome;
+  // Pacote 8: a data de embarque do B/L é o ETD real — atualiza o ETD (também quando o B/L é reenviado/editado)
+  const etdAntes = containerAtual ? (containerAtual.etd || null) : null;
+  const etdNovo = c.data_embarque ? String(c.data_embarque).slice(0, 10) : null;
+  const trocaEtd = !!etdNovo && etdNovo !== (etdAntes ? String(etdAntes).slice(0, 10) : null);
+  if (trocaEtd) payload.etd = etdNovo;
   const { error } = await db.from("imp_containers").update(payload).eq("id", st.containerId);
   if (error){ toast("Erro ao salvar B/L: " + error.message, "error"); return; }
+  if (trocaEtd) setTimeout(() => toast(`ETD atualizado de ${etdAntes ? fmtDate(etdAntes) : "(vazio)"} para ${fmtDate(etdNovo)} (data de embarque do B/L).`), 900);
   if (containerAtual) Object.assign(containerAtual, payload);
   // só aprende o vínculo quando o nome extraído do PDF não bate exatamente com o agente escolhido —
   // se já bateu de primeira não precisa salvar alias nenhum
@@ -7405,30 +7420,60 @@ function renderKanban(){
   });
 }
 
+// Pacote 8: busca só nos SKUs dos contêineres no mar, sem diferenciar maiúscula/espaço/traço/acento,
+// desde a 1ª letra; caixinhas para marcar vários; o menu só fecha clicando fora, Esc ou "Pronto".
+function kbNorm(s){ return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase(); }
+function kbSkusNoMar(){
+  const mapa = new Map();
+  [...PL_CONTAINERS.logbox, ...PL_CONTAINERS.mti].filter(c => !c.chegou_em && (KB_EMPRESA === "todas" || c.fonte === KB_EMPRESA)).forEach(c => {
+    (c.imp_container_itens || []).forEach(it => {
+      if (!it.sku) return;
+      const k = String(it.sku).trim();
+      if (!mapa.has(k)) mapa.set(k, { sku: k, nome: it.nome || it.descricao_despachante || "", conts: new Set() });
+      mapa.get(k).conts.add(c.id);
+    });
+  });
+  return [...mapa.values()];
+}
+let KB_SKU_RESULTADOS = [];
 window.kbSkuBuscar = function(q){
-  q = (q || "").trim();
   const dd = document.getElementById("kbSkuSuggest");
   if (!dd) return;
-  if (q.length < 2){ dd.classList.remove("open"); dd.innerHTML = ""; return; }
-  db.from(TABLE_PRODUTOS).select("sku,nome_produto").eq("ativo", true).or(`sku.ilike.%${q}%,nome_produto.ilike.%${q}%`).limit(15).then(({ data, error }) => {
-    if (error) return;
-    const jaSelecionados = new Set(KB_SKU_FILTRO.map(x => x.sku));
-    const matches = (data || []).filter(p => !jaSelecionados.has(p.sku));
-    dd.innerHTML = matches.length
-      ? matches.map(p => `<div class="kb-sku-suggest-item" onclick="kbSkuSelecionar('${escapeHtml(p.sku).replace(/'/g, "\\'")}','${escapeHtml(p.nome_produto || "").replace(/'/g, "\\'")}')"><span class="mono" style="font-weight:700;">${escapeHtml(p.sku)}</span>${p.nome_produto ? ` — ${escapeHtml(p.nome_produto)}` : ""}</div>`).join("")
-      : `<div class="kb-sku-suggest-empty">Nenhum produto encontrado.</div>`;
-    dd.classList.add("open");
-  });
+  const n = kbNorm(q);
+  const todos = kbSkusNoMar();
+  KB_SKU_RESULTADOS = (n ? todos.filter(p => kbNorm(p.sku).includes(n) || kbNorm(p.nome).includes(n)) : todos)
+    .sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
+  const sel = new Set(KB_SKU_FILTRO.map(x => x.sku));
+  const naoMarcados = KB_SKU_RESULTADOS.filter(p => !sel.has(p.sku)).length;
+  dd.innerHTML = `<div class="kb-sku-dd-top"><span>${KB_SKU_RESULTADOS.length} SKU${KB_SKU_RESULTADOS.length === 1 ? "" : "s"} nos contêineres no mar</span>
+      ${KB_SKU_RESULTADOS.length && naoMarcados ? `<button type="button" onmousedown="event.preventDefault()" onclick="kbSkuMarcarTodos()">Selecionar todos os resultados</button>` : ""}
+      <button type="button" class="kb-sku-pronto" onmousedown="event.preventDefault()" onclick="kbSkuFecharMenu()">Pronto</button></div>` +
+    (KB_SKU_RESULTADOS.length
+      ? KB_SKU_RESULTADOS.map((p, i) => `<label class="kb-sku-suggest-item kb-sku-check" onmousedown="event.preventDefault()"><input type="checkbox" data-i="${i}" ${sel.has(p.sku) ? "checked" : ""} onchange="kbSkuAlternar(${i}, this.checked)"> <span class="mono" style="font-weight:700;">${escapeHtml(p.sku)}</span>${p.nome ? ` — ${escapeHtml(p.nome)}` : ""} <span class="kb-sku-qt">em ${p.conts.size} contêiner${p.conts.size === 1 ? "" : "es"}</span></label>`).join("")
+      : `<div class="kb-sku-suggest-empty">Nenhum SKU dos contêineres no mar combina com "${escapeHtml(q || "")}".</div>`);
+  dd.classList.add("open");
+};
+window.kbSkuAlternar = function(i, marcado){
+  const p = KB_SKU_RESULTADOS[i]; if (!p) return;
+  if (marcado){ if (!KB_SKU_FILTRO.some(x => x.sku === p.sku)) KB_SKU_FILTRO.push({ sku: p.sku, nome: p.nome }); }
+  else KB_SKU_FILTRO = KB_SKU_FILTRO.filter(x => x.sku !== p.sku);
+  kbSkuRenderTags(); renderKanban();
+  const inp = document.getElementById("kbSkuInput"); kbSkuBuscar(inp ? inp.value : "");
+};
+window.kbSkuMarcarTodos = function(){
+  KB_SKU_RESULTADOS.forEach(p => { if (!KB_SKU_FILTRO.some(x => x.sku === p.sku)) KB_SKU_FILTRO.push({ sku: p.sku, nome: p.nome }); });
+  kbSkuRenderTags(); renderKanban();
+  const inp = document.getElementById("kbSkuInput"); kbSkuBuscar(inp ? inp.value : "");
+};
+window.kbSkuFecharMenu = function(){
+  const dd = document.getElementById("kbSkuSuggest"); if (dd){ dd.classList.remove("open"); dd.innerHTML = ""; }
 };
 window.kbSkuSelecionar = function(sku, nome){
   if (!KB_SKU_FILTRO.some(x => x.sku === sku)) KB_SKU_FILTRO.push({ sku, nome });
-  const input = document.getElementById("kbSkuInput");
-  if (input) input.value = "";
-  const dd = document.getElementById("kbSkuSuggest");
-  if (dd){ dd.classList.remove("open"); dd.innerHTML = ""; }
-  kbSkuRenderTags();
-  renderKanban();
+  kbSkuRenderTags(); renderKanban();
 };
+document.addEventListener("mousedown", e => { const w = document.querySelector(".kb-sku-search-box"); if (w && !w.contains(e.target)) kbSkuFecharMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") kbSkuFecharMenu(); });
 window.kbSkuRemover = function(sku){
   KB_SKU_FILTRO = KB_SKU_FILTRO.filter(x => x.sku !== sku);
   kbSkuRenderTags();
@@ -12262,8 +12307,12 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 /* ======================= INIT ======================= */
 
 /* ==================== PACOTE 7 (18/12/2026) ==================== */
-const VERSAO_IMP = "2026.12.18-p7";
-const MUDANCAS_IMP = [["18/12/2026", [
+const VERSAO_IMP = "2026.12.18-p8";
+const MUDANCAS_IMP = [["18/12/2026 (noite)", [
+  "Status dos Contêineres: busca por SKU só nos contêineres no mar, sem diferenciar maiúsculas, espaços, traços e acentos; marque vários SKUs sem o menu fechar (fecha clicando fora, Esc ou Pronto); mostra em quantos contêineres cada SKU está.",
+  "B/L: a data de embarque passa a ser o ETD do contêiner (também ao reenviar ou editar o B/L), com aviso de ETD atualizado.",
+  "Aba \"Regras Fiscais 2027\" saiu do menu: as regras vêm do Hub de Precificação (aviso na Base NCM e nas Precificações)."
+]], ["18/12/2026", [
   "Login novo, único para os 3 sistemas (senha guardada só no servidor, bloqueio depois de 5 erros), \"Trocar senha\" e tela \"Acessos\" para administradores.",
   "Regras Fiscais 2027 agora vêm do Hub de Precificação (só leitura aqui). Produto planejado usa a regra do SKU na Precificação; sem regra, usa a regra padrão pelo ICMS do NCM (18% → IMP - PADRÃO - CBS; 12% → IMP I12 - PADRÃO - CBS).",
   "Contêiner: \"Ocultar\" (padrão, dá para restaurar) e \"Excluir de vez\" (só administrador, digitando o nome, baixa um backup antes). Os PDFs anexados continuam guardados.",
