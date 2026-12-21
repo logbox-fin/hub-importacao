@@ -799,7 +799,12 @@
   .login-erro{ min-height:18px; font-size:12.5px; color:#b91c1c; font-weight:600; }
   .login-card .btn{ justify-content:center; padding:11px; font-size:14.5px; }
   body.auth-pending #sidebar, body.auth-pending #main{ visibility:hidden; }
-  .auth-chip{ display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; color:var(--text-muted); }
+  .auth-chip{ display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; color:var(--text-muted); position:relative; }
+  .user-dd{ position:absolute; right:0; top:calc(100% + 6px); min-width:200px; background:#fff; border:1px solid var(--border); border-radius:10px; box-shadow:0 10px 30px rgba(20,24,32,.14); padding:6px; z-index:3000; }
+  .user-dd[hidden]{ display:none; }
+  .user-dd button{ display:block; width:100%; text-align:left; border:none; background:none; padding:9px 12px; font-size:13px; font-weight:500; border-radius:7px; color:var(--text); cursor:pointer; }
+  .user-dd button:hover{ background:var(--surface-alt); }
+  .user-dd .sair{ color:#b91c1c; border-top:1px solid var(--border); border-radius:0 0 7px 7px; margin-top:4px; }
   #roBanner{ background:#fef3c7; color:#92400e; border-bottom:1px solid #fde68a; padding:8px 24px; font-size:12.5px; font-weight:600; flex-shrink:0; }
   /* ===== RESPONSIVO (celular e tablet) — só entra em telas estreitas; no computador nada muda ===== */
   #menuBtn{ display:none; background:none; border:1px solid var(--border); border-radius:10px; width:42px; height:42px; font-size:22px; line-height:1; cursor:pointer; color:var(--text); flex-shrink:0; }
@@ -821,7 +826,7 @@
     #topbar h2{ font-size:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #topbar .breadcrumb{ display:none; }
     #topbar > div:last-child{ gap:8px !important; flex-shrink:0; }
-    #authChipNome, #connLabel{ display:none; }
+    #connLabel{ display:none; }
     #topbarLoteActions .btn{ padding:6px 9px; font-size:12.5px; }
     #roBanner{ padding:8px 12px; font-size:12px; }
     #content{ padding:14px 12px 80px; }
@@ -962,7 +967,13 @@
       <div id="topbarLoteActions" style="display:none; align-items:center; gap:8px;">
         <button class="btn btn-ghost btn-sm" onclick="abrirGerarPedido()">🛒 Gerar Pedido</button>
       </div>
-      <div class="auth-chip"><span id="authChipNome"></span><button class="btn btn-ghost btn-sm" id="authAcessosBtn" style="display:none" onclick="LBAuth.acessos()">Acessos</button><button class="btn btn-ghost btn-sm" onclick="LBAuth.trocarSenha()">Trocar senha</button><button class="btn btn-ghost btn-sm" onclick="authSair()">Sair</button><button class="btn btn-ghost btn-sm" id="impVersaoBtn" onclick="abrirMudancasImp()" style="font-size:11px; opacity:.75;">versão</button></div>
+      <div class="auth-chip" id="authChip"><button class="btn btn-ghost btn-sm" id="authMenuBtn" onclick="event.stopPropagation(); authMenuAlternar()">Olá, <span id="authChipNome"></span> ▾</button>
+        <div class="user-dd" id="authMenu" hidden>
+          <button id="authAcessosBtn" style="display:none" onclick="authMenuFechar(); LBAuth.acessos()">👥 Acessos</button>
+          <button onclick="authMenuFechar(); LBAuth.trocarSenha()">🔒 Trocar senha</button>
+          <button id="impVersaoBtn" onclick="authMenuFechar(); abrirMudancasImp()">🆕 Versão / novidades</button>
+          <button class="sair" onclick="authMenuFechar(); authSair()">⎋ Sair</button>
+        </div></div>
       <div class="conn-status"><span class="conn-dot" id="connDot"></span><span id="connLabel">conectando…</span></div>
     </div>
   </div>
@@ -2103,6 +2114,22 @@ window.authLogin = async function(ev){
   document.getElementById("loginSenha").value = "";
   if (!r || !r.ok){ err.textContent = (r && r.erro) || "Não foi possível entrar."; return; }
 };
+/* Pacote 15: menu "Olá, [nome] ▾" e abrir páginas do menu em outra aba (rodinha do mouse / Ctrl+clique) */
+window.authMenuAlternar = function(){ const m = document.getElementById("authMenu"); if (m) m.hidden = !m.hidden; };
+window.authMenuFechar = function(){ const m = document.getElementById("authMenu"); if (m) m.hidden = true; };
+document.addEventListener("click", ev => { if (!ev.target.closest("#authChip")) authMenuFechar(); });
+function navNovaAba(ev){
+  const it = ev.target.closest && ev.target.closest(".nav-item[data-view]");
+  if (!it) return false;
+  const novaAba = ev.type === "auxclick" ? ev.button === 1 : (ev.ctrlKey || ev.metaKey || ev.shiftKey);
+  if (!novaAba) return false;
+  ev.preventDefault(); ev.stopPropagation();
+  window.open(location.pathname + location.search + "#" + encodeURIComponent(it.dataset.view), "_blank");
+  return true;
+}
+document.addEventListener("click", navNovaAba, true);
+document.addEventListener("auxclick", navNovaAba, true);
+document.addEventListener("mousedown", ev => { if (ev.button === 1 && ev.target.closest && ev.target.closest(".nav-item[data-view]")) ev.preventDefault(); }, true);
 window.authSair = async function(){
   try { localStorage.removeItem(AUTH_KEY); } catch(e){}
   await LBAuth.sair();
@@ -2114,7 +2141,7 @@ function authEntrar(sess){
   const ov = document.getElementById("loginOverlay");
   if (ov) ov.style.display = "none";
   const chip = document.getElementById("authChipNome");
-  if (chip) chip.textContent = "👤 " + AUTH.nome;
+  if (chip) chip.textContent = AUTH.nome;
   // menu: some o que o usuário não pode abrir; grupo sem nenhum item visível some inteiro
   document.querySelectorAll(".nav-item[data-view]").forEach(n => { n.style.display = authAbaPermitida(n.dataset.view) ? "" : "none"; });
   document.querySelectorAll(".nav-group").forEach(g => {
@@ -2122,14 +2149,17 @@ function authEntrar(sess){
     g.style.display = algum ? "" : "none";
   });
   // primeira tela: Dashboard pro admin; pros demais, a primeira aba liberada do menu
-  const primeiro = authAbaPermitida("dashboard") ? document.querySelector('.nav-item[data-view="dashboard"]')
+  const pedida = decodeURIComponent((location.hash || "").replace("#", ""));
+  const itemPedido = pedida ? document.querySelector(`.nav-item[data-view="${CSS.escape(pedida)}"]`) : null;
+  const primeiro = (itemPedido && itemPedido.style.display !== "none") ? itemPedido
+                  : authAbaPermitida("dashboard") ? document.querySelector('.nav-item[data-view="dashboard"]')
                   : [...document.querySelectorAll(".nav-item[data-view]")].find(n => n.style.display !== "none");
   if (primeiro) primeiro.click();
   else toast("Seu usuário ainda não tem nenhuma aba liberada. Fale com o administrador.", "error");
 }
 async function authIniciar(){
   try { localStorage.removeItem(AUTH_KEY); } catch(e){} // login antigo (token próprio) não é mais usado
-  const v = document.getElementById("impVersaoBtn"); if (v) v.textContent = "versão " + VERSAO_IMP;
+  const v = document.getElementById("impVersaoBtn"); if (v) v.textContent = "🆕 Versão " + VERSAO_IMP + " / novidades";
   await LBAuth.iniciar({ cli: db, url: SUPABASE_URL, anon: SUPABASE_ANON_KEY, sistema: "importacao",
     onPronto: (s) => { authEntrar(s); const a = document.getElementById("authAcessosBtn"); if (a) a.style.display = s.admin ? "" : "none"; },
     mostrarLogin: (m) => authMostrarLogin(m) });
@@ -2466,6 +2496,7 @@ function irPara(viewId, built, label){
     return;
   }
   if (AUTH.view !== viewId){ AUTH.viewAnterior = AUTH.view; AUTH.viewMudouEm = Date.now(); AUTH.view = viewId; }
+  try { if (location.hash !== "#" + viewId) history.replaceState(null, "", "#" + viewId); } catch(e){}
   authAtualizarBanner(viewId);
   document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
   const clicked = document.querySelector(`.nav-item[data-view="${viewId}"]`);
@@ -6660,7 +6691,7 @@ window.plToggleInvoiceConfirmada = async function(fonte, containerId, marcado){
   }
   plAbrirInvoicePopup(fonte, containerId);
 };
-window.plAbrirInvoicePopup = function(fonte, containerId){
+window.plAbrirInvoicePopup = function(fonte, containerId, tituloCustom, botaoCustom){
   const container = PL_CONTAINERS[fonte].find(c => String(c.id) === String(containerId));
   if (!container) return;
   // se o detalhe do contêiner está aberto e o campo "Valor do Contêiner" já tem um número digitado, usa ele como sugestão
@@ -6668,7 +6699,7 @@ window.plAbrirInvoicePopup = function(fonte, containerId){
   const valorInicial = digitado || (container.valor_container ?? "");
   abrirOverlayDinamico("plInvoicePopupOverlay", `
     <div style="padding:18px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-      <h2 class="modal-title" style="margin:0;">✅ Invoice confirmada — ${escapeHtml(container.nome)}</h2>
+      <h2 class="modal-title" style="margin:0;">${tituloCustom ? escapeHtml(tituloCustom) : "✅ Invoice confirmada — " + escapeHtml(container.nome)}</h2>
       <button onclick="plFecharInvoicePopup('${fonte}');" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
     </div>
     <div style="padding:20px 24px;">
@@ -6677,12 +6708,13 @@ window.plAbrirInvoicePopup = function(fonte, containerId){
     </div>
     <div style="padding:16px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:10px;">
       <button class="btn btn-ghost" onclick="plFecharInvoicePopup('${fonte}');">Cancelar</button>
-      <button class="btn btn-primary" onclick="plConfirmarInvoice('${fonte}','${containerId}')">Confirmar</button>
+      <button class="btn btn-primary" onclick="plConfirmarInvoice('${fonte}','${containerId}')">${botaoCustom ? escapeHtml(botaoCustom) : "Confirmar"}</button>
     </div>
   `, 440);
   setTimeout(() => document.getElementById("pl_invoice_valor")?.focus(), 50);
 };
 window.plFecharInvoicePopup = function(fonte){
+  window._invAposConfirmar = null; // Pacote 15: cancelou — o contêiner fica onde estava
   document.getElementById("plInvoicePopupOverlay")?.remove();
   renderPackingList(fonte);
   refrescarDetalheSeAberto(); // desfaz a caixinha "Já tenho a Invoice" do detalhe se foi cancelado
@@ -6702,7 +6734,7 @@ window.plVoltarParaPrevia = function(containerId){
 };
 window.plConfirmarInvoice = async function(fonte, containerId){
   const valor = parseNum(document.getElementById("pl_invoice_valor").value);
-  if (valor === null || valor === undefined){ document.getElementById("err_pl_invoice_valor").textContent = "Informe o valor."; return; }
+  if (valor === null || valor === undefined || !(Number(valor) > 0)){ document.getElementById("err_pl_invoice_valor").textContent = "Informe o valor."; return; }
   const { error } = await db.from("imp_containers").update({ valor_container: valor, invoice_confirmada: true }).eq("id", containerId);
   if (error){ toast("Erro ao confirmar invoice.", "error"); return; }
   const container = PL_CONTAINERS[fonte].find(c => String(c.id) === String(containerId));
@@ -6712,6 +6744,8 @@ window.plConfirmarInvoice = async function(fonte, containerId){
   renderPackingList(fonte);
   refrescarDetalheSeAberto();
   if (typeof renderArquivo === "function") renderArquivo();
+  const depois = window._invAposConfirmar; window._invAposConfirmar = null;
+  if (typeof depois === "function"){ await depois(containerId); toast(`${container ? container.nome : "Contêiner"}: Invoice confirmada e movido para Desembaraço.`); }
 };
 window.estimativaGalpaoEditar = function(origem, fonte, containerId){
   const wrap = document.getElementById(`estGalpaoWrap_${origem}_${containerId}`);
@@ -7602,6 +7636,12 @@ window.kbMover = async function(fonte, containerId, novoIdx){
 
 async function kbAtualizarStatus(fonte, containerId, novoStatus){
   const c = PL_CONTAINERS[fonte].find(x => String(x.id) === String(containerId));
+  // Pacote 15: contêiner LOGBOX só vai para Desembaraço com a Invoice confirmada e o valor preenchido
+  if (fonte === "logbox" && novoStatus === "desembaraco" && c && c.status_embarque !== "desembaraco" && !(c.invoice_confirmada && Number(c.valor_container) > 0)){
+    window._invAposConfirmar = async (id) => { if (String(id) === String(containerId)) await kbAtualizarStatus(fonte, containerId, "desembaraco"); };
+    plAbrirInvoicePopup("logbox", containerId, `🛃 Para mover o ${c.nome} para Desembaraço, confirme a Invoice`, "Confirmar e mover");
+    return;
+  }
   if (c) c.status_embarque = novoStatus;
   renderKanban();
   const { error } = await db.from("imp_containers").update({ status_embarque: novoStatus }).eq("id", containerId);
@@ -11690,13 +11730,14 @@ function dxFmtInput(v){ return v === null || v === undefined || v === "" ? "" : 
 async function loadDocExport(){
   const sel = document.getElementById("dxContainerSelect");
   if (!sel) return;
-  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,status_embarque,chegou_em,bl_numero").eq("fonte", "logbox");
+  const { data, error } = await db.from("imp_containers").select("id,nome,fonte,status_embarque,chegou_em,bl_numero,eta").eq("fonte", "logbox");
   if (error){ toast("Erro ao carregar contêineres.", "error"); return; }
-  DX.lista = (data || []).slice().sort((a, b) => compareNatural(b.nome, a.nome));
+  // Pacote 15: em ordem de ETA (chegada mais recente no topo); contêiner sem ETA não aparece
+  DX.lista = (data || []).filter(c => c.eta).sort((a, b) => String(b.eta).localeCompare(String(a.eta)) || compareNatural(b.nome, a.nome));
   const atual = DX.id;
   sel.innerHTML = `<option value="">Selecione um contêiner…</option>` + DX.lista.map(c => {
     const st = c.chegou_em ? "✅ Chegou" : `🛃 ${KB_LABELS[c.status_embarque] || c.status_embarque || "—"}`;
-    return `<option value="${c.id}" ${atual === c.id ? "selected" : ""}>${escapeHtml(c.nome)} · ${c.bl_numero ? "B/L " + escapeHtml(c.bl_numero) : "sem B/L"} · ${st}</option>`;
+    return `<option value="${c.id}" ${atual === c.id ? "selected" : ""}>${escapeHtml(c.nome)} · ETA ${fmtDate(c.eta)} · ${c.bl_numero ? "B/L " + escapeHtml(c.bl_numero) : "sem B/L"} · ${st}</option>`;
   }).join("");
 }
 
@@ -12403,8 +12444,8 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 /* ======================= INIT ======================= */
 
 /* ==================== PACOTE 7 (18/12/2026) ==================== */
-const VERSAO_IMP = "2026.12.21-p14";
-const MUDANCAS_IMP = [["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
+const VERSAO_IMP = "2026.12.21-p15";
+const MUDANCAS_IMP = [["21/12/2026 (7)", ["Cabeçalho: Acessos, Trocar senha, Versão e Sair dentro de \"Olá, [nome] ▾\".", "Emitir P. List + Invoice: contêineres em ordem de ETA (chegada mais recente no topo), com a data do ETA; sem ETA não aparece.", "Status dos Contêineres: contêiner LOGBOX só vai para Desembaraço com a Invoice confirmada; sem ela, abre o pedido do valor e, ao confirmar, marca a Invoice e move o card.", "Menu: rodinha do mouse ou Ctrl+clique abre a página em outra aba; o F5 mantém a página aberta."]], ["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
   "Status dos Contêineres: busca por SKU só nos contêineres no mar, sem diferenciar maiúsculas, espaços, traços e acentos; marque vários SKUs sem o menu fechar (fecha clicando fora, Esc ou Pronto); mostra em quantos contêineres cada SKU está.",
   "B/L: a data de embarque passa a ser o ETD do contêiner (também ao reenviar ou editar o B/L), com aviso de ETD atualizado.",
   "Aba \"Regras Fiscais 2027\" saiu do menu: as regras vêm do Hub de Precificação (aviso na Base NCM e nas Precificações)."
