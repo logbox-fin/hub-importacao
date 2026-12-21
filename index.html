@@ -5885,7 +5885,7 @@ function impConfirmarTrocaSku(antigo, novo){
       try {
         const resp = await fetch(`${SUPABASE_URL}/functions/v1/trocar-sku`, {
           method: "POST",
-          headers: { "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, "apikey": SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+          headers: { "Authorization": "Bearer " + (await LBAuth.token()), "apikey": SUPABASE_ANON_KEY, "Content-Type": "application/json" },
           body: JSON.stringify({ antigo, novo, prec, imp: true, origem: "importacao", por: (typeof AUTH !== "undefined" && AUTH && AUTH.usuario) || null })
         });
         res = await resp.json().catch(() => null);
@@ -6235,7 +6235,7 @@ async function plRecarregarLogbox(){
   try{
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/sync-logbox-planilha`, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + (await LBAuth.token()), "Content-Type": "application/json" },
       body: JSON.stringify({})
     });
     const dados = await resp.json();
@@ -6264,7 +6264,7 @@ async function plRecarregarMti(){
   try{
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/sync-mti-planilha`, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + (await LBAuth.token()), "Content-Type": "application/json" },
       body: JSON.stringify({})
     });
     const dados = await resp.json();
@@ -8905,7 +8905,7 @@ window.plAtualizarDaPlanilha = async function(){
     }
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/ler-aba-planilha`, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + (await LBAuth.token()), "Content-Type": "application/json" },
       body: JSON.stringify({ fonte, codigo })
     });
     const dados = await resp.json();
@@ -12307,8 +12307,8 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 /* ======================= INIT ======================= */
 
 /* ==================== PACOTE 7 (18/12/2026) ==================== */
-const VERSAO_IMP = "2026.12.21-p12";
-const MUDANCAS_IMP = [["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
+const VERSAO_IMP = "2026.12.21-p13";
+const MUDANCAS_IMP = [["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
   "Status dos Contêineres: busca por SKU só nos contêineres no mar, sem diferenciar maiúsculas, espaços, traços e acentos; marque vários SKUs sem o menu fechar (fecha clicando fora, Esc ou Pronto); mostra em quantos contêineres cada SKU está.",
   "B/L: a data de embarque passa a ser o ETD do contêiner (também ao reenviar ou editar o B/L), com aviso de ETD atualizado.",
   "Aba \"Regras Fiscais 2027\" saiu do menu: as regras vêm do Hub de Precificação (aviso na Base NCM e nas Precificações)."
@@ -12826,7 +12826,10 @@ const LBAuth = (() => {
     usuarios();
   }
 
-  return { iniciar, entrar, sair, semAcesso, trocarSenha: () => trocarSenha(false), acessos, sessao: () => SESS, esc };
+  // token do login atual (para chamar as funções do servidor em nome de quem está logado)
+  async function token() { try { const { data } = await C.cli.auth.getSession(); return (data && data.session && data.session.access_token) || C.anon; } catch (_) { return C.anon; } }
+
+  return { iniciar, entrar, sair, semAcesso, token, trocarSenha: () => trocarSenha(false), acessos, sessao: () => SESS, esc };
 })();
 /* =================== FIM LOGIN ÚNICO LOGBOX =================== */
 
