@@ -2844,22 +2844,43 @@ const CFG_TAG_META = {
   agentes_carga: { listId: "cfg_agentes_list", inputId: "cfg_agente_novo", singular: "agente de carga", cascade: false },
   formas_pagamento: { listId: "cfg_pagamentos_list", inputId: "cfg_pagamento_novo", singular: "forma de pagamento", cascade: false }
 };
+// Pacote 14 (21/12/2026): razão social completa de cada agente de carga (vai na Invoice / Packing List)
+function razaoAgente(nome){
+  const n = String(nome || "").trim().toLowerCase();
+  if (!n || !CONFIG || !CONFIG.agentes_razao) return "";
+  const k = Object.keys(CONFIG.agentes_razao).find(x => x.trim().toLowerCase() === n);
+  return k ? String(CONFIG.agentes_razao[k] || "").trim() : "";
+}
+async function salvarRazaoAgente(nome, razao, nomeAntigo){
+  const mapa = Object.assign({}, (CONFIG && CONFIG.agentes_razao) || {});
+  if (nomeAntigo && nomeAntigo !== nome) delete mapa[nomeAntigo];
+  const r = String(razao || "").trim().toUpperCase();
+  if (r) mapa[nome] = r; else delete mapa[nome];
+  const { error } = await db.from("imp_config").update({ agentes_razao: mapa }).eq("id", CONFIG.id);
+  if (error) return false;
+  CONFIG.agentes_razao = mapa;
+  return true;
+}
 function renderTagList(containerId, arr, campo){
   const el = document.getElementById(containerId);
-  el.innerHTML = arr.map((v,i) => `
-    <span class="tag-chip">${escapeHtml(v)}<button onclick="cfgEditTag('${campo}', ${i})" title="Editar" style="color:var(--accent);">✏️</button><button onclick="cfgRemoveTag('${campo}', ${i})" title="Remover">✕</button></span>
-  `).join("") || `<span style="color:var(--text-faint); font-size:12.5px;">Nenhum ainda</span>`;
+  el.innerHTML = arr.map((v,i) => {
+    const semRazao = campo === "agentes_carga" && !razaoAgente(v);
+    const tit = campo === "agentes_carga" ? (semRazao ? "Editar nome e razão social (razão social ainda não cadastrada)" : "Editar nome e razão social: " + razaoAgente(v)) : "Editar";
+    return `
+    <span class="tag-chip">${escapeHtml(v)}${semRazao ? ` <span title="Razão social não cadastrada — clique no lápis" style="color:#b45309; font-weight:700;">⚠</span>` : ""}<button onclick="cfgEditTag('${campo}', ${i})" title="${escapeHtml(tit)}" style="color:var(--accent);">✏️</button><button onclick="cfgRemoveTag('${campo}', ${i})" title="Remover">✕</button></span>`;
+  }).join("") || `<span style="color:var(--text-faint); font-size:12.5px;">Nenhum ainda</span>`;
 }
 window.cfgEditTag = function(campo, i){
   const meta = CFG_TAG_META[campo];
   const atual = CONFIG[campo][i];
   abrirOverlayDinamico("cfgEditTagOverlay", `
     <div style="padding:18px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-      <h2 class="modal-title" style="margin:0;">Renomear ${meta.singular}</h2>
+      <h2 class="modal-title" style="margin:0;">${campo === "agentes_carga" ? "Editar agente de carga" : "Renomear " + meta.singular}</h2>
       <button onclick="document.getElementById('cfgEditTagOverlay').remove()" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
     </div>
     <div style="padding:20px 24px;">
       <div class="field"><label>Nome atual: ${escapeHtml(atual)}</label><input type="text" id="cfgEditTagInput" value="${escapeHtml(atual)}"></div>
+      ${campo === "agentes_carga" ? `<div class="field" style="margin-top:12px;"><label>Razão social completa (sai na Invoice e no Packing List)</label><input type="text" id="cfgEditRazaoInput" value="${escapeHtml(razaoAgente(atual))}" placeholder="Ex.: ANX LOGISTICA INTERNACIONAL E AGENCIAMENTO LTDA" style="text-transform:uppercase;"></div>` : ""}
       ${meta.cascade ? `<div style="font-size:12px; color:var(--text-faint); margin-top:10px;">Isso atualiza automaticamente todos os produtos, lotes e pedidos que já usam "${escapeHtml(atual)}".</div>` : ""}
     </div>
     <div style="padding:16px 24px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:10px;">
@@ -2874,6 +2895,19 @@ window.cfgSalvarEditTag = async function(campo, i){
   const atual = CONFIG[campo][i];
   const novo = document.getElementById("cfgEditTagInput").value.trim();
   if (!novo){ toast("Nome não pode ficar vazio.", "error"); return; }
+  if (campo === "agentes_carga"){
+    const razaoNova = (document.getElementById("cfgEditRazaoInput")?.value || "").trim().toUpperCase();
+    const razaoAntes = razaoAgente(atual);
+    if (novo === atual && razaoNova === razaoAntes){ document.getElementById("cfgEditTagOverlay")?.remove(); return; }
+    if (novo === atual){
+      if (!(await salvarRazaoAgente(atual, razaoNova))){ toast("Erro ao salvar a razão social.", "error"); return; }
+      renderTagList(meta.listId, CONFIG[campo], campo);
+      document.getElementById("cfgEditTagOverlay")?.remove();
+      toast(razaoNova ? "Razão social salva." : "Razão social removida.");
+      return;
+    }
+    window._cfgRazaoPendente = { razao: razaoNova, antigo: atual };
+  }
   if (novo === atual){ document.getElementById("cfgEditTagOverlay")?.remove(); return; }
   if ((CONFIG[campo]||[]).some((v,idx) => idx !== i && v.toLowerCase() === novo.toLowerCase())){
     toast("Já existe um valor com esse nome.", "error");
@@ -2884,6 +2918,10 @@ window.cfgSalvarEditTag = async function(campo, i){
   const { error } = await db.from("imp_config").update({ [campo]: arr }).eq("id", CONFIG.id);
   if (error){ toast("Erro ao renomear.", "error"); return; }
   CONFIG[campo] = arr;
+  if (campo === "agentes_carga" && window._cfgRazaoPendente){
+    const pend = window._cfgRazaoPendente; window._cfgRazaoPendente = null;
+    if (!(await salvarRazaoAgente(novo, pend.razao, pend.antigo))) toast("Nome salvo, mas a razão social não foi salva — tente de novo.", "error");
+  }
   renderTagList(meta.listId, CONFIG[campo], campo);
   document.getElementById("cfgEditTagOverlay")?.remove();
   if (!meta.cascade){
@@ -11697,6 +11735,9 @@ function dxMontarBase(c, itens, catalogo){
 async function dxAgenteCompleto(nomeCadastrado){
   const nome = String(nomeCadastrado || "").trim();
   if (!nome) return "";
+  try { await garantirConfig(); } catch (e) { }
+  const razao = razaoAgente(nome);
+  if (razao) return razao.toUpperCase();
   try {
     const { data } = await db.from("imp_agente_aliases").select("raw_nome,agente_nome");
     const cand = (data || []).filter(a => String(a.agente_nome || "").trim().toLowerCase() === nome.toLowerCase() && String(a.raw_nome || "").trim());
@@ -11906,6 +11947,9 @@ function dxRefresh(){
   add("item(ns) sem NCM", semNcm);
   add("item(ns) em que Qtd total não fecha em caixas inteiras", naoFecha);
   if (cabF.length) linhas.push(`<li>Cabeçalho sem preenchimento: ${cabF.map(escapeHtml).join(", ")}</li>`);
+  const agCad = DX.container ? String(DX.container.agente_carga || "").trim() : "";
+  if (agCad && !razaoAgente(agCad) && String(doc.agente || "").trim().toUpperCase() === agCad.toUpperCase())
+    linhas.push(`<li>Razão social do agente <b>${escapeHtml(agCad)}</b> não cadastrada — preencha o campo do agente aqui (e escolha "Atualizar no cadastro") ou em Configurações → Agentes de Carga.</li>`);
   if (!doc.itens.length) linhas.push(`<li>Nenhum item neste contêiner — use “+ Adicionar item”.</li>`);
   document.getElementById("dxAlertas").innerHTML = linhas.length
     ? `<div class="dx-alertas warn"><div class="dx-alertas-t">⚠ ${linhas.length} ponto(s) pra conferir — nada trava a emissão, os campos em vermelho podem ser preenchidos aqui mesmo</div><ul>${linhas.join("")}</ul></div>`
@@ -11961,7 +12005,59 @@ async function dxSalvar(){
   DX.editado = true; DX.salvoEm = agora; dxAtualizarChip();
   return true;
 }
-function dxEditCab(k, v){ DX.doc[k] = k === "agente" ? String(v).toUpperCase() : v; if (k === "agente") document.getElementById("dxc_agente").value = DX.doc.agente; dxRefresh(); dxAgendarSalvar(); }
+function dxEditCab(k, v){
+  if (k === "agente"){ dxEditAgente(String(v)); return; }
+  DX.doc[k] = v; dxRefresh(); dxAgendarSalvar();
+}
+// Pacote 14: agente editado no documento → pergunta se a razão social vale no cadastro (Configurações) ou só neste contêiner
+async function dxEditAgente(v){
+  const antes = DX.doc.agente || "";
+  const novo = String(v || "").trim().toUpperCase();
+  const el = document.getElementById("dxc_agente");
+  const soAqui = () => { DX.doc.agente = novo; if (el) el.value = novo; dxRefresh(); dxAgendarSalvar(); };
+  if (novo === String(antes).trim().toUpperCase()){ if (el) el.value = novo; return; }
+  const nomeAg = DX.container ? String(DX.container.agente_carga || "").trim() : "";
+  try { await garantirConfig(); } catch (e) { }
+  const naLista = nomeAg && (CONFIG?.agentes_carga || []).some(a => a.trim().toLowerCase() === nomeAg.toLowerCase());
+  if (!novo || !naLista || !authPodeEscrever() || razaoAgente(nomeAg) === novo){ soAqui(); return; }
+  const atual = razaoAgente(nomeAg);
+  const id = "dxAgenteOverlay";
+  document.getElementById(id)?.remove();
+  const ov = document.createElement("div");
+  ov.id = id; ov.className = "dyn-overlay";
+  ov.style.cssText = "position:fixed; inset:0; background:rgba(15,23,42,.5); z-index:650; display:flex; align-items:center; justify-content:center; padding:16px;";
+  const linha = (lab, val, dest) => `<div style="margin-bottom:10px;"><div style="font-size:10.5px; font-weight:700; color:var(--text-faint); text-transform:uppercase; letter-spacing:.04em; margin-bottom:3px;">${lab}</div><div style="padding:8px 10px; border:1px solid ${dest ? 'var(--accent)' : 'var(--border)'}; background:${dest ? 'var(--surface-alt)' : '#fff'}; border-radius:8px; font-size:14px; ${dest ? 'font-weight:700;' : ''}">${val ? escapeHtml(val) : '<span style="color:var(--text-faint);">(não cadastrada)</span>'}</div></div>`;
+  ov.innerHTML = `<div class="dyn-box" style="background:#fff; border-radius:16px; width:100%; max-width:460px; max-height:90vh; overflow:auto; box-shadow:0 20px 60px rgba(0,0,0,.25);">
+    <div style="padding:16px 20px; border-bottom:1px solid var(--border);">
+      <div style="font-size:15px; font-weight:800;">Atualizar a razão social do agente?</div>
+      <div style="font-size:12.5px; color:var(--text-muted); margin-top:3px;">Você alterou o agente de carga deste documento.</div>
+    </div>
+    <div style="padding:16px 20px;">
+      ${linha("Agente", nomeAg, false)}
+      ${linha("Razão social no cadastro", atual, false)}
+      ${linha("Nova razão social", novo, true)}
+      <div style="font-size:12px; color:var(--text-muted); line-height:1.5;">Ao atualizar o cadastro, essa razão social passa a sair automaticamente nos próximos documentos de contêineres com este agente. Documentos já salvos de outros contêineres mantêm o que tinham, a não ser que estejam com o nome curto do agente.</div>
+    </div>
+    <div style="padding:12px 20px 16px; display:flex; flex-direction:column; gap:8px;">
+      <button class="btn btn-primary" id="dxAgCad" style="width:100%;">Atualizar no cadastro</button>
+      <button class="btn" id="dxAgAqui" style="width:100%;">Só neste contêiner</button>
+      <button class="btn" id="dxAgCancel" style="width:100%;">Cancelar</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const fechar = () => ov.remove();
+  const cancelar = () => { if (el) el.value = antes; fechar(); };
+  ov.addEventListener("click", e => { if (e.target === ov) cancelar(); });
+  ov.addEventListener("keydown", e => { if (e.key === "Escape"){ e.stopPropagation(); cancelar(); } });
+  document.getElementById("dxAgCancel").onclick = cancelar;
+  document.getElementById("dxAgAqui").onclick = () => { fechar(); soAqui(); };
+  document.getElementById("dxAgCad").onclick = async () => {
+    const nomeLista = (CONFIG.agentes_carga || []).find(a => a.trim().toLowerCase() === nomeAg.toLowerCase()) || nomeAg;
+    const ok = await salvarRazaoAgente(nomeLista, novo);
+    fechar(); soAqui();
+    if (ok) toast("Razão social salva no cadastro do agente."); else toast("Não consegui salvar no cadastro — ficou só neste contêiner.", "error");
+    if (ok && document.getElementById("cfg_agentes_list")) renderTagList("cfg_agentes_list", CONFIG.agentes_carga, "agentes_carga");
+  };
+}
 function dxEditItem(i, k, el){
   const campo = DX_CAMPOS_ITEM.find(c => c.k === k);
   const it = DX.doc.itens[i];
@@ -12307,8 +12403,8 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 /* ======================= INIT ======================= */
 
 /* ==================== PACOTE 7 (18/12/2026) ==================== */
-const VERSAO_IMP = "2026.12.21-p13";
-const MUDANCAS_IMP = [["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
+const VERSAO_IMP = "2026.12.21-p14";
+const MUDANCAS_IMP = [["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
   "Status dos Contêineres: busca por SKU só nos contêineres no mar, sem diferenciar maiúsculas, espaços, traços e acentos; marque vários SKUs sem o menu fechar (fecha clicando fora, Esc ou Pronto); mostra em quantos contêineres cada SKU está.",
   "B/L: a data de embarque passa a ser o ETD do contêiner (também ao reenviar ou editar o B/L), com aviso de ETD atualizado.",
   "Aba \"Regras Fiscais 2027\" saiu do menu: as regras vêm do Hub de Precificação (aviso na Base NCM e nas Precificações)."
