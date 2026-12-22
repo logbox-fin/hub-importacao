@@ -12444,8 +12444,8 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 /* ======================= INIT ======================= */
 
 /* ==================== PACOTE 7 (18/12/2026) ==================== */
-const VERSAO_IMP = "2026.12.21-p15";
-const MUDANCAS_IMP = [["21/12/2026 (7)", ["Cabeçalho: Acessos, Trocar senha, Versão e Sair dentro de \"Olá, [nome] ▾\".", "Emitir P. List + Invoice: contêineres em ordem de ETA (chegada mais recente no topo), com a data do ETA; sem ETA não aparece.", "Status dos Contêineres: contêiner LOGBOX só vai para Desembaraço com a Invoice confirmada; sem ela, abre o pedido do valor e, ao confirmar, marca a Invoice e move o card.", "Menu: rodinha do mouse ou Ctrl+clique abre a página em outra aba; o F5 mantém a página aberta."]], ["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
+const VERSAO_IMP = "2026.12.22-p16";
+const MUDANCAS_IMP = [["22/12/2026", ["Tela Acessos: os botões de cada usuário viraram um menu \"Ações ▾\" — a tela cabe sem arrastar para o lado."]], ["21/12/2026 (7)", ["Cabeçalho: Acessos, Trocar senha, Versão e Sair dentro de \"Olá, [nome] ▾\".", "Emitir P. List + Invoice: contêineres em ordem de ETA (chegada mais recente no topo), com a data do ETA; sem ETA não aparece.", "Status dos Contêineres: contêiner LOGBOX só vai para Desembaraço com a Invoice confirmada; sem ela, abre o pedido do valor e, ao confirmar, marca a Invoice e move o card.", "Menu: rodinha do mouse ou Ctrl+clique abre a página em outra aba; o F5 mantém a página aberta."]], ["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
   "Status dos Contêineres: busca por SKU só nos contêineres no mar, sem diferenciar maiúsculas, espaços, traços e acentos; marque vários SKUs sem o menu fechar (fecha clicando fora, Esc ou Pronto); mostra em quantos contêineres cada SKU está.",
   "B/L: a data de embarque passa a ser o ETD do contêiner (também ao reenviar ou editar o B/L), com aviso de ETD atualizado.",
   "Aba \"Regras Fiscais 2027\" saiu do menu: as regras vêm do Hub de Precificação (aviso na Base NCM e nas Precificações)."
@@ -12601,7 +12601,11 @@ const LBAuth = (() => {
 .lba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 14px;font-size:12.5px}
 .lba-grid label{font-weight:400;margin:2px 0;display:flex;gap:6px;align-items:center}
 .lba-sec{margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0;font-weight:700;font-size:13px}
-.lba-abas button{margin-right:6px}`;
+.lba-abas button{margin-right:6px}
+.lba-tab td{overflow-wrap:anywhere}.lba-acoes-td{width:1%;white-space:nowrap;text-align:right}
+.lba-dd{display:none;position:fixed;z-index:100001;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,.18);min-width:230px;padding:4px}
+.lba-dd.on{display:block}.lba-dd button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;cursor:pointer;font-size:13px;border-radius:6px;color:#0f172a}
+.lba-dd button:hover{background:#f1f5f9}`;
     document.head.appendChild(st);
   }
   function modal(html, grande) {
@@ -12893,7 +12897,7 @@ const LBAuth = (() => {
       const r = await chamar('auth-admin', { acao: 'listar' }, true);
       if (!r.ok) { corpo.textContent = r.erro; return; }
       const fmt = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
-      corpo.innerHTML = `<table class="lba-tab"><thead><tr><th>Usuário</th><th>Situação</th><th>Celular (código)</th><th>Acesso</th><th>Último acesso</th><th></th></tr></thead><tbody>${r.usuarios.map(u => {
+      corpo.innerHTML = `<table class="lba-tab"><thead><tr><th>Usuário</th><th>Situação</th><th>Celular (código)</th><th>Acesso</th><th>Último acesso</th><th style="text-align:right">Ações</th></tr></thead><tbody>${r.usuarios.map(u => {
         const bloq = u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date();
         const sit = [!u.ativo ? '<span class="lba-tag no">Inativo</span>' : '<span class="lba-tag ok">Ativo</span>',
           u.migrado ? '' : '<span class="lba-tag am">Ainda não entrou no login novo</span>',
@@ -12903,8 +12907,21 @@ const LBAuth = (() => {
         const venc = u.senha_trocada_em ? new Date(new Date(u.senha_trocada_em).getTime() + 365 * 864e5) : null;
         const cel = u.mfa ? '<span class="lba-tag ok">Cadastrado</span>' : '<span class="lba-tag am">Ainda não</span>';
         return `<tr><td><b>${esc(u.usuario)}</b><br><span style="color:#64748b">${esc(u.nome || '')}</span>${venc ? `<br><span style="color:#64748b;font-size:11px">senha vence ${venc.toLocaleDateString('pt-BR')}</span>` : ''}</td><td>${sit}</td><td>${cel}</td><td>${ac}</td><td>${fmt(u.ultimo_acesso)}</td>
-          <td style="white-space:nowrap"><button class="lba-btn" data-ed="${esc(u.usuario)}">Acessos</button> <button class="lba-btn" data-rs="${esc(u.usuario)}">Resetar senha</button>${u.mfa ? ` <button class="lba-btn" data-rm="${esc(u.usuario)}">Resetar código do celular</button>` : ''}${bloq ? ` <button class="lba-btn" data-db="${esc(u.usuario)}">Desbloquear</button>` : ''}</td></tr>`;
+          <td class="lba-acoes-td"><button class="lba-btn" data-mn="${esc(u.usuario)}">Ações ▾</button><div class="lba-dd" data-dd="${esc(u.usuario)}"><button data-ed="${esc(u.usuario)}">👤 Acessos (o que pode ver e editar)</button><button data-rs="${esc(u.usuario)}">🔑 Resetar senha</button>${u.mfa ? `<button data-rm="${esc(u.usuario)}">📱 Resetar código do celular</button>` : ''}${bloq ? `<button data-db="${esc(u.usuario)}">🔓 Desbloquear</button>` : ''}</div></td></tr>`;
       }).join('')}</tbody></table>`;
+      const fecharMenus = () => corpo.querySelectorAll('.lba-dd.on').forEach(d => d.classList.remove('on'));
+      corpo.querySelectorAll('[data-mn]').forEach(b => b.onclick = ev => {
+        ev.stopPropagation();
+        const dd = b.nextElementSibling;
+        const aberto = dd.classList.contains('on'); fecharMenus(); if (aberto) return;
+        dd.classList.add('on');
+        const rb = b.getBoundingClientRect(), h = dd.offsetHeight, w = dd.offsetWidth;
+        dd.style.left = Math.max(8, rb.right - w) + 'px';
+        dd.style.top = (rb.bottom + h + 8 > window.innerHeight ? Math.max(8, rb.top - h - 4) : rb.bottom + 4) + 'px';
+      });
+      corpo.querySelectorAll('.lba-dd button').forEach(x => x.addEventListener('click', fecharMenus));
+      ov.addEventListener('click', ev => { if (!ev.target.closest('.lba-dd') && !ev.target.closest('[data-mn]')) fecharMenus(); });
+      ov.querySelector('.lba-box').addEventListener('scroll', fecharMenus);
       corpo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editar(r.usuarios.find(x => x.usuario === b.dataset.ed)));
       corpo.querySelectorAll('[data-rs]').forEach(b => b.onclick = async () => {
         if (!confirm(`Gerar uma senha temporária para ${b.dataset.rs}? A senha atual dele deixa de funcionar.`)) return;
