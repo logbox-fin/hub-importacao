@@ -8479,12 +8479,38 @@ async function nfLerPdf(file){
   return bruto.join(" \n ");
 }
 // devolve { numero, serie, chave, aviso } — a chave (validada pelo DV) manda; os rótulos conferem
+// 30/12/2026: XML da NF-e — leitura exata de chave, número e série (não depende de como o PDF foi salvo)
+function nfEhXml(file){ const n = String(file && file.name || "").toLowerCase(); return n.endsWith(".xml") || /xml/.test(String(file && file.type || "")); }
+async function nfExtrairXml(file){
+  const r = { numero: "", serie: "", chave: "", aviso: "" };
+  let doc;
+  try { doc = new DOMParser().parseFromString(await file.text(), "application/xml"); } catch (e) { doc = null; }
+  if (!doc || doc.getElementsByTagName("parsererror").length){ r.aviso = "Não consegui ler esse XML — confira se é o XML da NF-e ou preencha os campos manualmente."; return r; }
+  const tag = n => { const el = doc.getElementsByTagNameNS("*", n)[0] || doc.getElementsByTagName(n)[0]; return el ? String(el.textContent || "").trim() : ""; };
+  const inf = doc.getElementsByTagNameNS("*", "infNFe")[0] || doc.getElementsByTagName("infNFe")[0];
+  let chave = tag("chNFe") || (inf ? String(inf.getAttribute("Id") || "").replace(/^NFe/i, "") : "");
+  chave = chave.replace(/\D/g, "");
+  const nNF = tag("nNF"), serie = tag("serie");
+  if (chave.length === 44 && nfDvChave(chave.slice(0, 43)) === Number(chave[43])) r.chave = chave;
+  r.numero = nNF ? String(parseInt(nNF, 10)) : (r.chave ? String(parseInt(r.chave.slice(25, 34), 10)) : "");
+  r.serie = serie ? String(parseInt(serie, 10)) : (r.chave ? String(parseInt(r.chave.slice(22, 25), 10)) : "");
+  if (!r.chave) r.aviso = "O XML não trouxe uma chave de acesso válida — número e série vieram das tags do XML. Confira com o documento.";
+  else if ((nNF && String(parseInt(nNF,10)) !== String(parseInt(r.chave.slice(25,34),10))) || (serie && String(parseInt(serie,10)) !== String(parseInt(r.chave.slice(22,25),10)))) r.aviso = "Atenção: número/série do XML não batem com a chave de acesso. Confira com o documento antes de salvar.";
+  if (!r.numero && !r.serie) r.aviso = "Não encontrei número e série nesse XML — preencha os campos manualmente.";
+  return r;
+}
 async function nfExtrair(file){
+  if (nfEhXml(file)) return nfExtrairXml(file);
   const r = { numero: "", serie: "", chave: "", aviso: "" };
   let texto = "";
   try { texto = await nfLerPdf(file); } catch (e){ r.aviso = "Não consegui ler esse PDF automaticamente — preencha os campos manualmente."; return r; }
   let linhas = "";
   try { linhas = await blExtrairTextoPdf(file); } catch (e) { linhas = ""; }
+  // PDF sem texto nenhum = salvo como imagem (ex.: impressora "Microsoft Print to PDF")
+  if (!String(texto).replace(/\s+/g, "").length && !String(linhas).replace(/\s+/g, "").length){
+    r.aviso = "Este PDF foi salvo como imagem e não tem texto (ex.: impressora \"Microsoft Print to PDF\"). Salve a DANFE de novo usando \"Salvar como PDF\", ou envie o XML da NF-e — ou preencha os campos abaixo manualmente.";
+    return r;
+  }
   r.chave = nfAchaChave(texto) || nfAchaChave(linhas);
   const rot = nfAchaRotulos(texto);
   const rot2 = (!rot.numero || !rot.serie) ? nfAchaRotulos(linhas) : rot;
@@ -8537,9 +8563,9 @@ function nfCampoHtml(fonte, containerId, container){
     <label>Nota Fiscal</label>
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       ${url
-        ? `<button class="btn btn-ghost btn-sm" onclick="abrirDocumentoPrivado('${escJsStr(url)}')">📄 Ver PDF</button><button class="btn btn-ghost btn-sm" onclick="nfAbrirEdicao('${fonte}','${containerId}')">📋 Ver dados da NF</button><button class="btn-icon" title="Remover" onclick="nfRemover('${fonte}','${containerId}')">🗑</button>`
+        ? `<button class="btn btn-ghost btn-sm" onclick="abrirDocumentoPrivado('${escJsStr(url)}')">📄 Ver ${/\.xml$/i.test(String(url)) ? "XML" : "PDF"}</button><button class="btn btn-ghost btn-sm" onclick="nfAbrirEdicao('${fonte}','${containerId}')">📋 Ver dados da NF</button><button class="btn-icon" title="Remover" onclick="nfRemover('${fonte}','${containerId}')">🗑</button>`
         : `<span style="color:var(--text-faint); font-size:12px;">Nenhum enviado</span>`}
-      <label class="btn btn-ghost btn-sm" style="cursor:pointer; margin:0;">📎 ${url ? "Substituir" : "Enviar"} PDF<input type="file" accept="application/pdf" style="display:none;" onchange="nfUploadIniciar(event,'${fonte}','${containerId}')"></label>
+      <label class="btn btn-ghost btn-sm" style="cursor:pointer; margin:0;">📎 ${url ? "Substituir" : "Enviar"} PDF ou XML<input type="file" accept="application/pdf,.xml,text/xml,application/xml" style="display:none;" onchange="nfUploadIniciar(event,'${fonte}','${containerId}')"></label>
     </div>
     ${info}
     <div id="nfUploadStatus_${containerId}" style="margin-top:4px; font-size:11.5px; color:var(--text-faint);"></div>
@@ -8551,7 +8577,7 @@ window.nfUploadIniciar = async function(evt, fonte, containerId){
   if (!file) return;
   if (!authPodeEscrever()){ authAvisoSoLeitura(); evt.target.value = ""; return; }
   const statusEl = document.getElementById(`nfUploadStatus_${containerId}`);
-  if (statusEl) statusEl.textContent = "Lendo o PDF…";
+  if (statusEl) statusEl.textContent = nfEhXml(file) ? "Lendo o XML…" : "Lendo o PDF…";
   const r = await nfExtrair(file);
   if (statusEl) statusEl.textContent = "";
   evt.target.value = "";
@@ -8576,7 +8602,7 @@ function nfRenderConferencia(){
       <button onclick="nfFecharConferencia()" style="background:var(--surface-alt); border:none; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:17px;">×</button>
     </div>
     <div style="padding:20px 24px; max-height:65vh; overflow:auto;">
-      ${ok ? `<div style="margin-bottom:14px; font-size:12px; color:#166534; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:9px 12px;">✅ Número e série conferem com a chave de acesso do PDF. Revise e confirme.</div>` : ""}
+      ${ok ? `<div style="margin-bottom:14px; font-size:12px; color:#166534; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:9px 12px;">✅ Número e série conferem com a chave de acesso ${st.file && nfEhXml(st.file) ? "do XML" : "do PDF"}. Revise e confirme.</div>` : ""}
       ${st.aviso ? `<div style="margin-bottom:14px; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px;">⚠ ${escapeHtml(st.aviso)}</div>` : ""}
       <div class="field-grid" style="margin-bottom:14px;">
         <div class="field"><label>Número da Nota Fiscal <span style="color:#dc2626;">*</span></label><input type="text" inputmode="numeric" value="${escapeHtml(st.numero || "")}" onchange="nfCampoChange('numero', this.value)"></div>
@@ -8615,8 +8641,9 @@ window.nfSalvarConferencia = async function(){
   let url = c ? c.doc_nf_url : null;
   if (st.file){
     const path = `${st.fonte}/${st.containerId}/doc_nf_url-${Date.now()}-${sanitizeFileName(st.file.name)}`;
-    const { error: upErr } = await db.storage.from("container-docs").upload(path, st.file, { upsert: true, contentType: "application/pdf" });
-    if (upErr){ toast("Erro ao enviar o PDF da Nota Fiscal: " + upErr.message, "error"); return; }
+    const ehXml = nfEhXml(st.file);
+    const { error: upErr } = await db.storage.from("container-docs").upload(path, st.file, { upsert: true, contentType: ehXml ? "application/xml" : "application/pdf" });
+    if (upErr){ toast("Erro ao enviar " + (ehXml ? "o XML" : "o PDF") + " da Nota Fiscal: " + upErr.message, "error"); return; }
     url = path;
   }
   const obs = nfAplicarObs(nfObsAtual(st.containerId, c), numero, serie);
@@ -11120,7 +11147,8 @@ function fechDefaults(containerId, apoio){
     cofins: (apoio && apoio.valor_cofins_padrao) || 0, cofins_mais: (apoio && apoio.valor_cofins_mais) || 0,
     vmld: (apoio && apoio.vmld_total) || 0, frete: (apoio && apoio.frete_total) || 0, capatazia: (apoio && apoio.capatazia_total) || 0,
     afrmm: (apoio && apoio.marinha_mercante) || 0,
-    despesas_embarque: 0, taxa_exportador: 1560, taxas_agente_carga: 0, taxas_nacionais: 0,
+    despesas_embarque: 0, taxa_exportador: 2550, // 30/12/2026: padrão 2.550 só para fechamentos novos (os já salvos mantêm o valor gravado)
+    taxas_agente_carga: 0, taxas_nacionais: 0,
     sda: 895.82, atual_comex_assessoria: 2000, atual_comex_honorarios: 1000, atual_comex_escolta: 3200,
     atual_comex_credito_irrf: 45, atual_comex_credito_pis: 19.5, atual_comex_credito_cofins: 90, atual_comex_credito_csll: 30,
     armazenagem: 0, transporte_fox: 0, despesa_extra: 6000
@@ -12444,8 +12472,8 @@ window.addEventListener("resize", () => { if (!MQ_CELULAR.matches) menuFechar();
 /* ======================= INIT ======================= */
 
 /* ==================== PACOTE 7 (18/12/2026) ==================== */
-const VERSAO_IMP = "2026.12.22-p16";
-const MUDANCAS_IMP = [["22/12/2026", ["Tela Acessos: os botões de cada usuário viraram um menu \"Ações ▾\" — a tela cabe sem arrastar para o lado."]], ["21/12/2026 (7)", ["Cabeçalho: Acessos, Trocar senha, Versão e Sair dentro de \"Olá, [nome] ▾\".", "Emitir P. List + Invoice: contêineres em ordem de ETA (chegada mais recente no topo), com a data do ETA; sem ETA não aparece.", "Status dos Contêineres: contêiner LOGBOX só vai para Desembaraço com a Invoice confirmada; sem ela, abre o pedido do valor e, ao confirmar, marca a Invoice e move o card.", "Menu: rodinha do mouse ou Ctrl+clique abre a página em outra aba; o F5 mantém a página aberta."]], ["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
+const VERSAO_IMP = "2026.12.30-p17";
+const MUDANCAS_IMP = [["30/12/2026", ["Fechamento Container: a Taxa exportador vem com R$ 2.550 nos fechamentos novos (os já salvos não mudam).", "Nota Fiscal do card: aceita também o XML da NF-e (lê chave, número e série sem erro).", "Nota Fiscal do card: aviso claro quando o PDF foi salvo como imagem (sem texto)."]], ["22/12/2026", ["Tela Acessos: os botões de cada usuário viraram um menu \"Ações ▾\" — a tela cabe sem arrastar para o lado."]], ["21/12/2026 (7)", ["Cabeçalho: Acessos, Trocar senha, Versão e Sair dentro de \"Olá, [nome] ▾\".", "Emitir P. List + Invoice: contêineres em ordem de ETA (chegada mais recente no topo), com a data do ETA; sem ETA não aparece.", "Status dos Contêineres: contêiner LOGBOX só vai para Desembaraço com a Invoice confirmada; sem ela, abre o pedido do valor e, ao confirmar, marca a Invoice e move o card.", "Menu: rodinha do mouse ou Ctrl+clique abre a página em outra aba; o F5 mantém a página aberta."]], ["21/12/2026 (6)", ["Agentes de carga com razão social completa (Configurações → Agentes de Carga, no lápis): ela sai sozinha na Invoice e no Packing List; aviso quando falta; editar o agente no documento pergunta se atualiza o cadastro."]], ["21/12/2026 (5)", ["Segurança: os dados só respondem a quem entrou com senha e código do celular; troca de SKU e leitura da planilha passam a usar o seu login."]], ["21/12/2026 (4)", ["Computador lembrado por 30 dias: depois de digitar o código do celular uma vez, mesmo clicando em Sair, este computador pede só a senha até completar 30 dias."]], ["21/12/2026 (3)", ["Tela do código do celular: se o código já foi digitado em outro hub, ela fecha e entra sozinha; o Sair dessa tela não derruba mais o login dos outros hubs."]], ["21/12/2026 (2)", ["Entrou em um hub? Os outros abertos no mesmo computador entram juntos, sem pedir senha nem o código do celular de novo."]], ["21/12/2026", ["Login com senha forte (12+ caracteres, maiúscula, minúscula, número e símbolo), troca a cada 365 dias e código do celular (aplicativo autenticador) — o computador fica liberado por 30 dias."]], ["18/12/2026 (noite)", [
   "Status dos Contêineres: busca por SKU só nos contêineres no mar, sem diferenciar maiúsculas, espaços, traços e acentos; marque vários SKUs sem o menu fechar (fecha clicando fora, Esc ou Pronto); mostra em quantos contêineres cada SKU está.",
   "B/L: a data de embarque passa a ser o ETD do contêiner (também ao reenviar ou editar o B/L), com aviso de ETD atualizado.",
   "Aba \"Regras Fiscais 2027\" saiu do menu: as regras vêm do Hub de Precificação (aviso na Base NCM e nas Precificações)."
